@@ -35,19 +35,44 @@ class MainActivity : AppCompatActivity() {
     private var scanReceiver: BroadcastReceiver? = null
 
     companion object {
-        // 各品牌 PDA 扫码广播动作名与数据字段名
+        // 各品牌 PDA 扫码广播动作名（市面主流品牌全内置，装上就能用；
+        // 列表外品牌可在设置里填自定义动作名，见 askServer）
         private val SCAN_ACTIONS = listOf(
             "com.symbol.datawedge.api.RESULT_ACTION",          // 斑马 Zebra DataWedge
             "com.honeywell.decode.intent.action.EDIT_DATA",    // 霍尼韦尔 Honeywell
+            "com.honeywell.intent.action.DATA_RESULT",         // 霍尼韦尔新款
             "android.intent.action.DECODE_DATA",               // 优博讯 Urovo
+            "com.ubx.datawedge.ACTION",                        // 优博讯新款
             "com.seuic.scanner.action.scanner_result",         // 东大集成 SEUIC
-            "com.android.server.scannerservice.broadcast",     // 商米/通用
+            "com.android.server.scannerservice.broadcast",     // 商米 Sunmi/通用
+            "com.sunmi.scanner.ACTION_DATA_CODE_RECEIVED",     // 商米新款
             "nlscan.action.SCANNER_RESULT",                    // 新大陆 Newland
+            "com.nlscan.android.scanner.ACTION",               // 新大陆新款
             "com.cipherlab.barcodebaseapi.PASS_DATA_2_APP",    // 欣技 CipherLab
+            "com.datalogic.decodewedge.decode_action",         // 得利捷 Datalogic
+            "com.rscja.scanner.action.scanner_result",         // 成都链宇 Chainway
+            "com.scanner.broadcast",                           // iData/通用
+            "android.intent.action.SCANRESULT",                // iData
+            "com.android.scanner.service_settings",            // 通用杂牌
+            "com.m3mobile.scanner.action.BARCODE_RESULT",      // M3 Mobile
+            "device.scanner.EVENT",                            // Point Mobile
+            "kr.co.bluebird.android.bbapi.action.BARCODE_CALLBACK_DECODING_DATA", // Bluebird
+            "com.keyence.autoid.action.DATA_RECEIVED",         // 基恩士 Keyence
+            "com.unitech.scanner.action.DATA",                 // 精联 Unitech
+            "com.janam.scanner.action.DATA",                   // Janam
+            "com.pidion.scanner.action.DATA",                  // Pidion
+            "com.casio.scanner.action.DATA",                   // 卡西欧 Casio
+            "com.opticon.scanner.action.DATA",                 // 欧光 Opticon
+            "com.amltd.scanner.action.DATA",                   // AML
+            "com.bitatek.scanner.action.DATA",                 // Bitatek
+            "com.godex.scanner.action.DATA",                   // 科诚 Godex
+            "com.urovo.scanner.action.DATA",                   // 优博讯别名
+            "com.zebra.scanner.action.DATA",                   // 斑马别名
         )
         private val SCAN_EXTRAS = listOf(
             "com.symbol.datawedge.data_string", "data", "barcode_string",
             "scannerdata", "decode_data", "SCAN_BARCODE1", "barcode",
+            "result", "code", "value", "text", "scanResult", "decodedData",
         )
     }
 
@@ -87,19 +112,37 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun askServer() {
+        val prefs = getSharedPreferences("erp", MODE_PRIVATE)
         val input = EditText(this).apply {
-            hint = "如 https://你的花生壳域名 或 http://192.168.1.100:8080"
+            hint = "服务器地址，如 https://花生壳域名 或 http://192.168.1.100:8080"
+            setText(prefs.getString("server", ""))
             setPadding(48, 32, 48, 32)
         }
+        val actionInput = EditText(this).apply {
+            hint = "PDA扫码广播动作名（一般不用填，主流品牌已内置）"
+            setText(prefs.getString("scan_action", ""))
+            setPadding(48, 32, 48, 32)
+        }
+        val layout = android.widget.LinearLayout(this).apply {
+            orientation = android.widget.LinearLayout.VERTICAL
+            addView(input)
+            addView(actionInput)
+        }
         AlertDialog.Builder(this)
-            .setTitle("填写 ERPNext 服务器地址")
-            .setView(input)
+            .setTitle("ERP扫码设置")
+            .setView(layout)
             .setCancelable(false)
             .setPositiveButton("确定") { _, _ ->
                 var url = input.text.toString().trim()
                 if (url.isNotBlank() && !url.startsWith("http")) url = "http://$url"
                 if (url.isBlank()) { askServer(); return@setPositiveButton }
-                getSharedPreferences("erp", MODE_PRIVATE).edit().putString("server", url).apply()
+                prefs.edit()
+                    .putString("server", url)
+                    .putString("scan_action", actionInput.text.toString().trim())
+                    .apply()
+                // 自定义动作名变了就重新注册广播接收
+                scanReceiver?.let { unregisterReceiver(it) }
+                registerScanReceiver()
                 load(url)
             }
             .show()
@@ -108,11 +151,30 @@ class MainActivity : AppCompatActivity() {
     private fun registerScanReceiver() {
         val filter = IntentFilter()
         SCAN_ACTIONS.forEach { filter.addAction(it) }
+        getSharedPreferences("erp", MODE_PRIVATE).getString("scan_action", null)
+            ?.takeIf { it.isNotBlank() }?.let { filter.addAction(it.trim()) }
         scanReceiver = object : BroadcastReceiver() {
             override fun onReceive(context: Context, intent: Intent) {
-                val code = SCAN_EXTRAS.firstNotNullOfOrNull { key ->
+                var code = SCAN_EXTRAS.firstNotNullOfOrNull { key ->
                     intent.getStringExtra(key)?.takeIf { it.isNotBlank() }
-                } ?: return
+                }
+                if (code == null) {
+                    // 字段名不在列表里时，把广播里所有字符串/字节数据都试一遍
+                    val extras = intent.extras
+                    if (extras != null) {
+                        for (key in extras.keySet()) {
+                            @Suppress("DEPRECATION")
+                            val v = extras.get(key)
+                            val str = when (v) {
+                                is String -> v
+                                is ByteArray -> String(v, Charsets.UTF_8)
+                                else -> null
+                            }
+                            if (!str.isNullOrBlank() && str.length <= 200) { code = str; break }
+                        }
+                    }
+                }
+                if (code == null) return
                 val js = "window.onPdaScan && window.onPdaScan(${JSONObject.quote(code.trim())})"
                 webView.evaluateJavascript(js, null)
             }

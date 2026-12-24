@@ -59,6 +59,7 @@ def lookup(code):
 			"board_weight_kg": label.board_weight_kg,
 			"remaining_kg": label.remaining_kg, "status": label.status,
 			"per_box_kg": label.per_box_kg,
+			"plant_no": label.plant_no,
 		}
 
 	parent = frappe.db.get_value("Item Barcode", {"barcode": code}, "parent")
@@ -422,7 +423,11 @@ def parse_box_code(code):
 
 	raw = (code or "").strip()
 	result = {"code": raw, "weight_kg": None, "gtin": "", "batch_no": "",
-		"production_date": "", "expiry_date": "", "serial_no": ""}
+		"production_date": "", "expiry_date": "", "serial_no": "", "plant_no": ""}
+	# 巴西牛肉厂号：箱标/码里带 SIF 编号，如 SIF42、SIF 337、SIF-2007
+	m_sif = re.search(r"SIF[\s\-:]*(\d{1,5})", raw, re.IGNORECASE)
+	if m_sif:
+		result["plant_no"] = "SIF" + m_sif.group(1)
 
 	def yymmdd(v):
 		if len(v) == 6 and v.isdigit():
@@ -498,7 +503,7 @@ def group_boxes_into_boards(box_weights, board_target_kg):
 def create_board_labels_from_boxes(
 	item_code, warehouse, box_weights, board_target_kg,
 	manufacturer="", production_date=None, expiry_date=None,
-	batch_no="", supplier_codes="",
+	batch_no="", supplier_codes="", plant_no="",
 ):
 	"""进口抄码入库：逐箱重量列表 → 按目标板重凑板 → 入库 + 逐板标签。
 
@@ -562,6 +567,7 @@ def create_board_labels_from_boxes(
 		label.per_board_kg = float(board_target_kg or 0)
 		label.per_box_kg = round(board["weight_kg"] / board["boxes"], 3)
 		label.box_count = board["boxes"]
+		label.plant_no = plant_no
 		label.board_no = i
 		label.board_count = len(boards)
 		label.board_weight_kg = board["weight_kg"]
@@ -576,7 +582,7 @@ def create_board_labels_from_boxes(
 			"shelf_life_days": 0, "total_tons": round(total_kg / 1000, 3),
 			"per_board_kg": float(board_target_kg or 0),
 			"per_box_kg": round(board["weight_kg"] / board["boxes"], 3),
-			"box_count": board["boxes"],
+			"box_count": board["boxes"], "plant_no": plant_no,
 			"board_no": i, "board_count": len(boards),
 			"board_weight_kg": board["weight_kg"], "warehouse": warehouse,
 		})

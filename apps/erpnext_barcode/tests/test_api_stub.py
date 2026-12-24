@@ -143,3 +143,10 @@ assert api.parse_box_code("123456")["weight_kg"] is None
 boards = api.group_boxes_into_boards([25.1, 24.9, 25.0, 25.2, 24.8, 25.3], 100)
 assert boards == [{"boxes": 4, "weight_kg": 100.2}, {"boxes": 2, "weight_kg": 50.1}], boards
 print("chaoma tests OK")
+
+# 巴西厂号 SIF 识别
+assert api.parse_box_code("(01)09539990112345(3102)002408 SIF337")["plant_no"] == "SIF337"
+assert api.parse_box_code("SIF 42 (3103)025000")["plant_no"] == "SIF42"
+assert api.parse_box_code("SIF-2007")["plant_no"] == "SIF2007"
+assert api.parse_box_code("(3102)002408")["plant_no"] == ""
+print("sif tests OK")

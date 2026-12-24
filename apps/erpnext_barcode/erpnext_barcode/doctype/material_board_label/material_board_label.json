@@ -122,6 +122,12 @@
    "fieldname": "box_count",
    "label": "本板箱数",
    "fieldtype": "Int"
+  },
+  {
+   "fieldname": "plant_no",
+   "label": "厂号(SIF)",
+   "fieldtype": "Data",
+   "in_list_view": 1
   }
  ],
  "permissions": [

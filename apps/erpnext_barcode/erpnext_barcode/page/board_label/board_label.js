@@ -98,7 +98,7 @@ frappe.pages["board-label"].on_page_load = function (wrapper) {
 				<div class="t">${frappe.utils.escape_html(l.item_name || l.item_code)}</div>
 				<div class="r">
 					物料：${frappe.utils.escape_html(l.item_code)}　批次：${frappe.utils.escape_html(l.batch_no || "")}<br>
-					厂家：${frappe.utils.escape_html(l.manufacturer || "")}<br>
+					厂家：${frappe.utils.escape_html(l.manufacturer || "")}${l.plant_no ? "　厂号：" + frappe.utils.escape_html(l.plant_no) : ""}<br>
 					生产日期：${l.production_date}　保质期至：${l.expiry_date || "-"}（${l.shelf_life_days}天）<br>
 					本批 ${l.total_tons} 吨，每板 ${l.per_board_kg} 公斤，每箱 ${l.per_box_kg} 公斤<br>
 					<b>第 ${l.board_no} / ${l.board_count} 板，本板 ${l.board_weight_kg} 公斤${l.box_count ? "（" + l.box_count + " 箱）" : ""}</b>
@@ -168,6 +168,7 @@ frappe.pages["board-label"].on_page_load = function (wrapper) {
 			自动从箱码读净重累加，达到上面填的「一板多少公斤」自动封一板；
 			同一箱重复扫会拦截。物料、仓库、厂家、批次、生产日期用上面填的。</p>
 			<div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
+				<input id="cm-plant" class="form-control" style="max-width:160px" placeholder="厂号 如SIF337">
 				<input id="cm-scan" class="form-control" style="max-width:420px"
 					placeholder="逐箱扫厂家箱码…" autocomplete="off">
 				<button class="btn btn-default" id="cm-undo">撤销上一箱</button>
@@ -212,6 +213,16 @@ frappe.pages["board-label"].on_page_load = function (wrapper) {
 				args: { code },
 				callback(r) {
 					const d = r.message || {};
+					if (d.plant_no) {
+						const cur = $body.find("#cm-plant").val().trim().toUpperCase().replace(/[\s\-]/g, "");
+						if (!cur) {
+							$body.find("#cm-plant").val(d.plant_no);
+						} else if (cur !== d.plant_no) {
+							frappe.msgprint(`厂号不一致：本批是 ${cur}，这箱是 ${d.plant_no}，已拦截没抄进去。不同厂号要分开抄、分开入库。`);
+							$body.find("#cm-scan").focus();
+							return;
+						}
+					}
 					const add = (weight) => {
 						seen.add(code);
 						boxes.push({ code, weight: parseFloat(weight) });
@@ -260,6 +271,7 @@ frappe.pages["board-label"].on_page_load = function (wrapper) {
 						expiry_date: expiry,
 						batch_no: $body.find("#bl-batch").val(),
 						supplier_codes: boxes[0].code,
+						plant_no: $body.find("#cm-plant").val().trim().toUpperCase().replace(/[\s\-]/g, ""),
 					},
 					freeze: true,
 					callback(r) {

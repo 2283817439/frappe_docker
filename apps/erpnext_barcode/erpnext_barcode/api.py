@@ -602,3 +602,64 @@ def create_board_labels_from_boxes(
 		"board_count": len(boards), "box_count": len(weights),
 		"total_kg": total_kg, "labels": labels,
 	}
+
+
+@frappe.whitelist()
+def ai_recognize_label(image_base64):
+	"""云端AI视觉模型识别箱标照片。
+
+	配置走环境变量（不写代码、不进仓库）：
+	AI_VISION_API_KEY 必填；AI_VISION_BASE_URL 默认阿里云百炼
+	OpenAI 兼容地址；AI_VISION_MODEL 默认 qwen-vl-plus。
+	换 GPT/其他 OpenAI 兼容视觉模型只改这三个变量。
+	返回 weight_kg/plant_no/production_date/expiry_date/batch_no/
+	item_name/manufacturer，识别不到的字段为空。
+	"""
+	import json
+	import os
+	import re
+	import urllib.request
+
+	api_key = os.environ.get("AI_VISION_API_KEY", "")
+	if not api_key:
+		frappe.throw(_("还没配置云端AI密钥：服务器 .env 里填 AI_VISION_API_KEY 后重启"))
+	base_url = os.environ.get(
+		"AI_VISION_BASE_URL", "https://dashscope.aliyuncs.com/compatible-mode/v1")
+	model = os.environ.get("AI_VISION_MODEL", "qwen-vl-plus")
+	prompt = (
+		"你是进口肉类箱标识别助手。看这张箱子标签照片，提取字段，只输出JSON，不要解释："
+		'{"weight_kg": 净重公斤数字或null, "plant_no": "厂号如SIF337或空", '
+		'"production_date": "生产日期YYYY-MM-DD或空", "expiry_date": "保质期至YYYY-MM-DD或空", '
+		'"batch_no": "批次号或空", "item_name": "品名或空", "manufacturer": "厂家或空"}。'
+		"重量优先取净重NET WEIGHT，单位磅的换算成公斤。看不清的字段填空，不要猜。"
+	)
+	payload = {
+		"model": model,
+		"messages": [{
+			"role": "user",
+			"content": [
+				{"type": "image_url",
+				 "image_url": {"url": "data:image/jpeg;base64," + image_base64}},
+				{"type": "text", "text": prompt},
+			],
+		}],
+	}
+	req = urllib.request.Request(
+		base_url.rstrip("/") + "/chat/completions",
+		data=json.dumps(payload).encode("utf-8"),
+		headers={"Content-Type": "application/json",
+			"Authorization": "Bearer " + api_key},
+	)
+	try:
+		with urllib.request.urlopen(req, timeout=60) as resp:
+			body = json.loads(resp.read().decode("utf-8"))
+	except Exception as e:
+		frappe.throw(_("云端AI识别请求失败：{0}").format(str(e)[:200]))
+	content = body["choices"][0]["message"]["content"]
+	m = re.search(r"\{.*\}", content, re.S)
+	if not m:
+		frappe.throw(_("AI没返回可识别结果，请重拍清楚些"))
+	result = json.loads(m.group(0))
+	plant = re.search(r"SIF[\s\-:]*(\d{1,5})", str(result.get("plant_no", "")), re.I)
+	result["plant_no"] = "SIF" + plant.group(1) if plant else ""
+	return result

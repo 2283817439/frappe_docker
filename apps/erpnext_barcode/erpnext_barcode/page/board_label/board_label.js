@@ -171,6 +171,8 @@ frappe.pages["board-label"].on_page_load = function (wrapper) {
 				<input id="cm-plant" class="form-control" style="max-width:160px" placeholder="厂号 如SIF337">
 				<input id="cm-scan" class="form-control" style="max-width:420px"
 					placeholder="逐箱扫厂家箱码…" autocomplete="off">
+				<button class="btn btn-default" id="cm-ai">拍照AI识别箱标</button>
+				<input type="file" id="cm-ai-file" accept="image/*" capture="environment" style="display:none">
 				<button class="btn btn-default" id="cm-ocr">拍照OCR识别重量</button>
 				<input type="file" id="cm-ocr-file" accept="image/*" capture="environment" style="display:none">
 				<button class="btn btn-default" id="cm-undo">撤销上一箱</button>
@@ -245,6 +247,44 @@ frappe.pages["board-label"].on_page_load = function (wrapper) {
 					}
 				},
 			});
+		});
+		$body.find("#cm-ai").on("click", () => $body.find("#cm-ai-file").click());
+		$body.find("#cm-ai-file").on("change", (e) => {
+			const file = e.target.files[0];
+			e.target.value = "";
+			if (!file) return;
+			const reader = new FileReader();
+			reader.onload = () => {
+				frappe.show_alert("云端AI正在识别箱标…");
+				frappe.call({
+					method: "erpnext_barcode.api.ai_recognize_label",
+					args: { image_base64: reader.result.split(",")[1] },
+					freeze: true,
+					callback(r) {
+						const d = r.message || {};
+						if (d.plant_no && !$body.find("#cm-plant").val())
+							$body.find("#cm-plant").val(d.plant_no);
+						if (d.batch_no && !$body.find("#bl-batch").val())
+							$body.find("#bl-batch").val(d.batch_no);
+						if (d.production_date) $body.find("#bl-prod").val(d.production_date);
+						if (d.manufacturer && !$body.find("#bl-mfr").val())
+							$body.find("#bl-mfr").val(d.manufacturer);
+						if (d.expiry_date) expiry = d.expiry_date;
+						const info = [d.item_name, d.plant_no, d.batch_no,
+							d.production_date, d.expiry_date].filter(Boolean).join(" / ");
+						frappe.prompt(
+							[{ fieldname: "weight", label: "AI识别：" + info + "，这箱重量公斤核对后确认",
+								fieldtype: "Float", reqd: 1, default: d.weight_kg || "" }],
+							(v) => {
+								boxes.push({ code: "AI-" + Date.now(), weight: parseFloat(v.weight) });
+								render();
+								$body.find("#cm-scan").focus();
+							},
+							"AI识别确认", "计入这一箱");
+					},
+				});
+			};
+			reader.readAsDataURL(file);
 		});
 		$body.find("#cm-ocr").on("click", () => $body.find("#cm-ocr-file").click());
 		$body.find("#cm-ocr-file").on("change", async (e) => {

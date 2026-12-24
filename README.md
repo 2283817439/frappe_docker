@@ -1,17 +1,29 @@
 <div align="center">
   <img src="docs/public/panshu-logo.svg" alt="磐枢 Logo" width="120" />
-  <h1>磐枢 Panshu</h1>
-  <p>稳如磐石，枢纽全局 —— 面向食品/肉类加工仓储的 ERP 二次开发系统</p>
-  <p>版本 0.2.0 · 全中文界面 · 电脑 / 手机 / PDA / 扫码枪多端共用</p>
+  <h1>PANHUB・磐枢</h1>
+  <p>磐固数据，枢控全局。</p>
 </div>
+
+磐枢（PANHUB）是一套面向食品工厂、仓储与生产现场的企业级业务扩展平台，基于 Frappe / ERPNext 构建，围绕物料、库存、批次、出入库、领料退料、现场台账、扫码作业与数据报表等场景，打通业务流程，让每一笔数量、每一个批次、每一次流转都有记录、可查询、可追溯。磐枢以稳定可靠为基础，以清晰高效为目标，为企业打造坚实的数据底座与业务中枢。
+
+- **库存管理**：多仓库、出入库、调拨、盘点
+- **批次管理**：批次信息、库存查询、流转追溯
+- **现场业务**：领料、退料、台账、单据记录
+- **扫码作业**：PDA、扫码、核对
+- **数据报表**：库存汇总、流水、业务统计
+
+本项目为独立扩展项目，并非 Frappe 或 ERPNext 官方产品，不使用其官方 Logo，也不代表官方立场。
+
+项目仍处于开发阶段，正式使用前请做好数据备份、权限配置、安全加固与测试验证。
+
+版本 0.2.0 · 全中文界面 · 电脑 / 手机 / PDA / 扫码枪多端共用
 
 ## 这是什么
 
-磐枢是基于开源 ERPNext / Frappe 的**二次开发**项目，仓库为上游
-frappe_docker 的 fork，工作分支 `zh-cn-localization`。它在官方
-Docker 部署之上，补齐了简体中文前端，并加入食品/肉类仓储专用的
-条码与扫码功能：原料整板贴标、定重码板、进口抄码、生产领料扣库、
-先进先出。
+本仓库为上游 frappe_docker 的 fork，工作分支 `zh-cn-localization`。
+磐枢在官方 Docker 部署之上，补齐了简体中文前端，并加入食品/肉类
+仓储专用的条码与扫码功能：原料整板贴标、定重码板、进口抄码、
+生产领料扣库、先进先出。
 
 适合用它来：
 
@@ -103,11 +115,13 @@ docker compose -f compose.yaml \
   [Frappe](https://github.com/frappe/frappe)
 - 本仓库分支：`zh-cn-localization`（磐枢主线）、`vpn-access`（VPN 备用）
 
-## 许可
+## License / 许可说明
 
-- 上游 frappe_docker：MIT License（见根目录 `LICENSE`）
-- Frappe / ERPNext 本体：GPL-3.0，使用与分发须遵守其条款
-- 磐枢二次开发代码（`apps/erpnext_barcode/`、`localization/`、
-  `mobile/` 及新增文档）：MIT License
-  （见 `apps/erpnext_barcode/LICENSE`）
-- 内置 JsBarcode / qrcodejs：MIT；OCR 库 Tesseract.js：Apache-2.0
+- Frappe、ERPNext 及其依赖的版权归相应权利人所有
+- 本项目新增代码的许可证另行确定
+- 使用、分发或商用前，应核对相关许可证、商标要求及代码来源
+- 如需修改并分发 ERPNext 原有代码，应遵守对应开源许可
+- 对外交付或销售前，建议进行版权与合同审查
+- 不包含未经授权的第三方 Logo、图片或商业代码
+
+> “基于 Frappe / ERPNext 构建” 是技术说明，不代表磐枢已经是完全独立的系统，也不代表可以不受限制地商用。

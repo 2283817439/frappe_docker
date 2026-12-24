@@ -129,3 +129,17 @@ assert api.compute_boards(10500, 1000) == [1000] * 10 + [500]
 assert api.compute_boards(10000, 1000) == [1000] * 10
 assert api.compute_boards(800, 1000) == [800]
 print("board calc tests OK")
+
+# 进口箱码解析：GS1-128 带括号 / 无括号 / 带单位
+r = api.parse_box_code("(01)09506000134352(3103)012345(11)251201(17)261231(10)BEEF01")
+assert r["weight_kg"] == 12.345 and r["gtin"] == "09506000134352"
+assert r["production_date"] == "2025-12-01" and r["expiry_date"] == "2026-12-31"
+assert r["batch_no"] == "BEEF01"
+r = api.parse_box_code("0109506000134352310301234517261231")
+assert r["weight_kg"] == 12.345 and r["expiry_date"] == "2026-12-31"
+assert api.parse_box_code("BOX-88 25.5kg")["weight_kg"] == 25.5
+assert api.parse_box_code("123456")["weight_kg"] is None
+# 凑板：每箱约25kg、目标100kg → 4箱一板，尾板单列
+boards = api.group_boxes_into_boards([25.1, 24.9, 25.0, 25.2, 24.8, 25.3], 100)
+assert boards == [{"boxes": 4, "weight_kg": 100.2}, {"boxes": 2, "weight_kg": 50.1}], boards
+print("chaoma tests OK")

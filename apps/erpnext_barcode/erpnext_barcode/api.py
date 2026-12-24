@@ -408,3 +408,181 @@ def pick_board(label_code, qty_kg=None, submit=1):
 		"stock_entry": entry.name, "label_code": label_code,
 		"picked_kg": qty, "remaining_kg": label.remaining_kg, "status": label.status,
 	}
+
+
+def parse_box_code(code):
+	"""解析进口肉类箱码（抄码用），读出每箱净重等信息。
+
+	支持 GS1-128 标准箱码：(01)GTIN (3103)净重公斤带3位小数
+	(11)生产日期 (15)保质期至 (17)到期 (10)批次 (21)序列号，
+	带括号和不带括号（扫码枪直出）两种都认；也认 "12.5kg" 这类
+	带单位的重量。解析不到重量返回 weight_kg=None，由人工补填。
+	"""
+	import re
+
+	raw = (code or "").strip()
+	result = {"code": raw, "weight_kg": None, "gtin": "", "batch_no": "",
+		"production_date": "", "expiry_date": "", "serial_no": ""}
+
+	def yymmdd(v):
+		if len(v) == 6 and v.isdigit():
+			return "20{}-{}-{}".format(v[0:2], v[2:4], v[4:6])
+		return ""
+
+	# 带括号的 GS1 格式：(01)09506000134352(3103)012345(17)261231(10)ABC
+	pairs = re.findall(r"\((\d{2,4})\)([^(]+)", raw)
+	elements = {ai: val.strip() for ai, val in pairs}
+	if not elements and raw.isdigit() and len(raw) >= 20:
+		# 扫码枪直出的无括号 GS1：按固定长度 AI 顺序切
+		fixed = {"01": 14, "11": 6, "13": 6, "15": 6, "17": 6}
+		rest = raw
+		while rest:
+			if rest[:4].startswith("310") and len(rest) >= 10:
+				elements[rest[:4]] = rest[4:10]
+				rest = rest[10:]
+			elif rest[:2] in fixed:
+				ai = rest[:2]
+				elements[ai] = rest[2:2 + fixed[ai]]
+				rest = rest[2 + fixed[ai]:]
+			elif rest[:2] in ("10", "21"):
+				elements[rest[:2]] = rest[2:]
+				break
+			else:
+				break
+	for ai, val in elements.items():
+		if ai == "01":
+			result["gtin"] = val
+		elif ai.startswith("310") and len(ai) == 4 and val.isdigit():
+			decimals = int(ai[3])
+			result["weight_kg"] = int(val) / (10 ** decimals)
+		elif ai in ("11", "13"):
+			result["production_date"] = yymmdd(val)
+		elif ai in ("15", "17"):
+			result["expiry_date"] = yymmdd(val)
+		elif ai == "10":
+			result["batch_no"] = val
+		elif ai == "21":
+			result["serial_no"] = val
+	if result["weight_kg"] is None:
+		m = re.search(r"(\d+(?:\.\d+)?)\s*(?:kg|KG|公斤)", raw)
+		if m:
+			result["weight_kg"] = float(m.group(1))
+	return result
+
+
+@frappe.whitelist()
+def parse_box(code):
+	return parse_box_code(code)
+
+
+def group_boxes_into_boards(box_weights, board_target_kg):
+	"""逐箱抄码凑板：按顺序累加，达到/超过每板目标重量即封一板。
+
+	返回 [{"boxes": 箱数, "weight_kg": 本板实际重量}, ...]，
+	最后一板是没凑满的尾板。
+	"""
+	target = float(board_target_kg or 0)
+	boards, cur_boxes, cur_weight = [], 0, 0.0
+	for w in box_weights:
+		cur_boxes += 1
+		cur_weight += float(w)
+		if target and cur_weight >= target:
+			boards.append({"boxes": cur_boxes, "weight_kg": round(cur_weight, 3)})
+			cur_boxes, cur_weight = 0, 0.0
+	if cur_boxes:
+		boards.append({"boxes": cur_boxes, "weight_kg": round(cur_weight, 3)})
+	return boards
+
+
+@frappe.whitelist()
+def create_board_labels_from_boxes(
+	item_code, warehouse, box_weights, board_target_kg,
+	manufacturer="", production_date=None, expiry_date=None,
+	batch_no="", supplier_codes="",
+):
+	"""进口抄码入库：逐箱重量列表 → 按目标板重凑板 → 入库 + 逐板标签。
+
+	每板重量是实际抄码累加值（不是名义值），标签含本板箱数。
+	"""
+	import json
+
+	from frappe.utils import getdate, nowdate
+
+	if not frappe.has_permission("Stock Entry", "create"):
+		frappe.throw(_("没有入库创建权限"), frappe.PermissionError)
+	if isinstance(box_weights, str):
+		box_weights = json.loads(box_weights)
+	weights = [float(w) for w in box_weights if float(w) > 0]
+	if not weights:
+		frappe.throw(_("没有抄到箱子重量"))
+	boards = group_boxes_into_boards(weights, board_target_kg)
+	total_kg = round(sum(weights), 3)
+	item = frappe.get_cached_doc("Item", item_code)
+	prod_date = getdate(production_date) if production_date else getdate(nowdate())
+	expiry = getdate(expiry_date) if expiry_date else None
+
+	if not batch_no:
+		batch_no = "B" + prod_date.strftime("%Y%m%d") + "-" + item_code
+	if item.has_batch_no and not frappe.db.exists("Batch", batch_no):
+		batch = frappe.new_doc("Batch")
+		batch.batch_id = batch_no
+		batch.item = item_code
+		if expiry:
+			batch.expiry_date = expiry
+		batch.insert(ignore_permissions=True)
+	elif not item.has_batch_no:
+		batch_no = ""
+
+	entry = frappe.new_doc("Stock Entry")
+	entry.stock_entry_type = "Material Receipt"
+	entry.purpose = "Material Receipt"
+	row = {"item_code": item_code, "qty": total_kg, "t_warehouse": warehouse}
+	if batch_no:
+		row["batch_no"] = batch_no
+		row["use_serial_batch_fields"] = 1
+	entry.append("items", row)
+	entry.insert()
+	entry.submit()
+
+	seq_base = frappe.db.count("Material Board Label") + 1
+	labels = []
+	for i, board in enumerate(boards, start=1):
+		code = "MB{}-{:04d}-{:02d}".format(prod_date.strftime("%y%m%d"), seq_base, i)
+		label = frappe.new_doc("Material Board Label")
+		label.label_code = code
+		label.item_code = item_code
+		label.item_name = item.item_name
+		label.batch_no = batch_no or None
+		label.warehouse = warehouse
+		label.manufacturer = manufacturer
+		label.supplier_barcode = (supplier_codes or "")[:140]
+		label.production_date = prod_date
+		label.expiry_date = expiry
+		label.total_weight_kg = total_kg
+		label.per_board_kg = float(board_target_kg or 0)
+		label.per_box_kg = round(board["weight_kg"] / board["boxes"], 3)
+		label.box_count = board["boxes"]
+		label.board_no = i
+		label.board_count = len(boards)
+		label.board_weight_kg = board["weight_kg"]
+		label.remaining_kg = board["weight_kg"]
+		label.status = "在库"
+		label.stock_entry = entry.name
+		label.insert(ignore_permissions=True)
+		labels.append({
+			"label_code": code, "item_code": item_code, "item_name": item.item_name,
+			"batch_no": batch_no, "manufacturer": manufacturer,
+			"production_date": str(prod_date), "expiry_date": str(expiry or ""),
+			"shelf_life_days": 0, "total_tons": round(total_kg / 1000, 3),
+			"per_board_kg": float(board_target_kg or 0),
+			"per_box_kg": round(board["weight_kg"] / board["boxes"], 3),
+			"box_count": board["boxes"],
+			"board_no": i, "board_count": len(boards),
+			"board_weight_kg": board["weight_kg"], "warehouse": warehouse,
+		})
+	frappe.db.commit()
+	return {
+		"stock_entry": entry.name, "batch_no": batch_no,
+		"board_count": len(boards), "box_count": len(weights),
+		"total_kg": total_kg, "labels": labels,
+	}

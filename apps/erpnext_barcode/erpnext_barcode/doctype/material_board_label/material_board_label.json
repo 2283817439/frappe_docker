@@ -117,6 +117,11 @@
    "label": "入库单",
    "fieldtype": "Link",
    "options": "Stock Entry"
+  },
+  {
+   "fieldname": "box_count",
+   "label": "本板箱数",
+   "fieldtype": "Int"
   }
  ],
  "permissions": [

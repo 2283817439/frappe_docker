@@ -101,7 +101,7 @@ frappe.pages["board-label"].on_page_load = function (wrapper) {
 					厂家：${frappe.utils.escape_html(l.manufacturer || "")}<br>
 					生产日期：${l.production_date}　保质期至：${l.expiry_date || "-"}（${l.shelf_life_days}天）<br>
 					本批 ${l.total_tons} 吨，每板 ${l.per_board_kg} 公斤，每箱 ${l.per_box_kg} 公斤<br>
-					<b>第 ${l.board_no} / ${l.board_count} 板，本板 ${l.board_weight_kg} 公斤</b>
+					<b>第 ${l.board_no} / ${l.board_count} 板，本板 ${l.board_weight_kg} 公斤${l.box_count ? "（" + l.box_count + " 箱）" : ""}</b>
 				</div>
 				<div class="codes"><div class="bl-qr"></div><svg class="bl-barcode"></svg></div>
 				<div class="r">${l.label_code}</div>
@@ -149,6 +149,128 @@ frappe.pages["board-label"].on_page_load = function (wrapper) {
 			})
 		);
 	});
+	document.addEventListener("cm-labels", (e) => render_labels(e.detail));
 	$body.find("#bl-print").on("click", () => window.print());
 	$body.find("#bl-supplier").focus();
 };
+
+// ---- 进口抄码：逐箱扫厂家码，自动读重量累加凑板 ----
+(function () {
+	const page = frappe.pages["board-label"];
+	const orig = page.on_page_load;
+	page.on_page_load = function (wrapper) {
+		orig(wrapper);
+		const $body = $(wrapper).find(".layout-main-section");
+		$body.append(`
+			<hr>
+			<h4>进口抄码（逐箱扫厂家箱码）</h4>
+			<p class="text-muted">国外进口牛肉等逐箱重量不同的原料用这个：PDA/扫码枪逐箱扫，
+			自动从箱码读净重累加，达到上面填的「一板多少公斤」自动封一板；
+			同一箱重复扫会拦截。物料、仓库、厂家、批次、生产日期用上面填的。</p>
+			<div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
+				<input id="cm-scan" class="form-control" style="max-width:420px"
+					placeholder="逐箱扫厂家箱码…" autocomplete="off">
+				<button class="btn btn-default" id="cm-undo">撤销上一箱</button>
+				<button class="btn btn-default" id="cm-clear">清空重抄</button>
+				<button class="btn btn-primary" id="cm-done">抄码完成，生成入库+板标签</button>
+			</div>
+			<div id="cm-stat" style="font-size:18px;margin:10px 0"></div>
+			<div id="cm-list" style="max-height:220px;overflow:auto"></div>
+		`);
+		const boxes = []; // {code, weight}
+		const seen = new Set();
+		let expiry = "";
+
+		function render() {
+			const target = parseFloat($body.find("#bl-per-board").val()) || 0;
+			const total = boxes.reduce((a, b) => a + b.weight, 0);
+			let boards = 0, cur = 0, curBoxes = 0;
+			boxes.forEach((b) => {
+				cur += b.weight; curBoxes++;
+				if (target && cur >= target) { boards++; cur = 0; curBoxes = 0; }
+			});
+			$body.find("#cm-stat").html(
+				`已抄 <b>${boxes.length}</b> 箱，累计 <b>${total.toFixed(3)}</b> 公斤（${(total / 1000).toFixed(3)} 吨）` +
+				(target ? `，已凑满 <b>${boards}</b> 板，当前板 ${curBoxes} 箱 / ${cur.toFixed(3)} 公斤` : ""));
+			$body.find("#cm-list").html(boxes.map((b, i) =>
+				`<div>第 ${i + 1} 箱：${b.weight} 公斤 <span class="text-muted">${frappe.utils.escape_html(b.code)}</span></div>`
+			).reverse().join(""));
+		}
+		render();
+
+		$body.find("#cm-scan").on("keydown", (e) => {
+			if (e.key !== "Enter") return;
+			const code = e.target.value.trim();
+			e.target.value = "";
+			if (!code) return;
+			if (seen.has(code)) {
+				frappe.msgprint(`这箱已经抄过了，不要重复扫：${code}`);
+				return;
+			}
+			frappe.call({
+				method: "erpnext_barcode.api.parse_box",
+				args: { code },
+				callback(r) {
+					const d = r.message || {};
+					const add = (weight) => {
+						seen.add(code);
+						boxes.push({ code, weight: parseFloat(weight) });
+						if (d.expiry_date) expiry = d.expiry_date;
+						if (d.production_date && !$body.find("#bl-prod").val())
+							$body.find("#bl-prod").val(d.production_date);
+						if (d.batch_no && !$body.find("#bl-batch").val())
+							$body.find("#bl-batch").val(d.batch_no);
+						render();
+						$body.find("#cm-scan").focus();
+					};
+					if (d.weight_kg) {
+						add(d.weight_kg);
+					} else {
+						frappe.prompt(
+							[{ fieldname: "weight", label: "箱码里没读到重量，手工填这箱公斤", fieldtype: "Float", reqd: 1 }],
+							(v) => add(v.weight), "补填箱重", "确认");
+					}
+				},
+			});
+		});
+		$body.find("#cm-undo").on("click", () => {
+			const last = boxes.pop();
+			if (last) seen.delete(last.code);
+			render();
+		});
+		$body.find("#cm-clear").on("click", () => {
+			boxes.length = 0; seen.clear(); render();
+		});
+		$body.find("#cm-done").on("click", () => {
+			if (!boxes.length) { frappe.msgprint("还没抄箱子"); return; }
+			const item = $body.find("#bl-item input").val();
+			const wh = $body.find("#bl-wh input").val();
+			if (!item || !wh) { frappe.msgprint("先在上面选物料和仓库"); return; }
+			const total = boxes.reduce((a, b) => a + b.weight, 0);
+			frappe.confirm(
+				`共 ${boxes.length} 箱、${total.toFixed(3)} 公斤，生成入库和逐板标签？`,
+				() => frappe.call({
+					method: "erpnext_barcode.api.create_board_labels_from_boxes",
+					args: {
+						item_code: item, warehouse: wh,
+						box_weights: JSON.stringify(boxes.map((b) => b.weight)),
+						board_target_kg: $body.find("#bl-per-board").val() || 0,
+						manufacturer: $body.find("#bl-mfr").val(),
+						production_date: $body.find("#bl-prod").val(),
+						expiry_date: expiry,
+						batch_no: $body.find("#bl-batch").val(),
+						supplier_codes: boxes[0].code,
+					},
+					freeze: true,
+					callback(r) {
+						const d = r.message || {};
+						frappe.msgprint(`抄码入库完成：${d.box_count} 箱、${d.total_kg} 公斤、${d.board_count} 板，批次 ${d.batch_no}，入库单 ${d.stock_entry}。标签在上方打印区，点「打印全部标签」。`);
+						// 复用上方标签渲染：把标签数据塞进打印区
+						const ev = new CustomEvent("cm-labels", { detail: d.labels || [] });
+						document.dispatchEvent(ev);
+						boxes.length = 0; seen.clear(); render();
+					},
+				}));
+		});
+	};
+})();

@@ -171,6 +171,8 @@ frappe.pages["board-label"].on_page_load = function (wrapper) {
 				<input id="cm-plant" class="form-control" style="max-width:160px" placeholder="厂号 如SIF337">
 				<input id="cm-scan" class="form-control" style="max-width:420px"
 					placeholder="逐箱扫厂家箱码…" autocomplete="off">
+				<button class="btn btn-default" id="cm-ocr">拍照OCR识别重量</button>
+				<input type="file" id="cm-ocr-file" accept="image/*" capture="environment" style="display:none">
 				<button class="btn btn-default" id="cm-undo">撤销上一箱</button>
 				<button class="btn btn-default" id="cm-clear">清空重抄</button>
 				<button class="btn btn-primary" id="cm-done">抄码完成，生成入库+板标签</button>
@@ -243,6 +245,48 @@ frappe.pages["board-label"].on_page_load = function (wrapper) {
 					}
 				},
 			});
+		});
+		$body.find("#cm-ocr").on("click", () => $body.find("#cm-ocr-file").click());
+		$body.find("#cm-ocr-file").on("change", async (e) => {
+			const file = e.target.files[0];
+			e.target.value = "";
+			if (!file) return;
+			frappe.show_alert("正在OCR识别标签数字…");
+			try {
+				if (!window.Tesseract) {
+					await new Promise((resolve, reject) => {
+						const sc = document.createElement("script");
+						sc.src = "https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js";
+						sc.onload = resolve; sc.onerror = reject;
+						document.head.appendChild(sc);
+					});
+				}
+				const { data } = await Tesseract.recognize(file, "eng");
+				const text = data.text || "";
+				// 厂号 SIF
+				const sif = text.match(/SIF[\s\-:]*(\d{1,5})/i);
+				if (sif && !$body.find("#cm-plant").val()) $body.find("#cm-plant").val("SIF" + sif[1]);
+				// 重量候选：优先带 kg 的数字，其次 1~100 的带小数数字
+				let weight = null;
+				const kgMatch = text.match(/(\d+(?:[.,]\d+)?)\s*(?:kg|KG|Kg)/);
+				if (kgMatch) weight = parseFloat(kgMatch[1].replace(",", "."));
+				if (!weight) {
+					const nums = (text.match(/\d+[.,]\d+/g) || [])
+						.map((n) => parseFloat(n.replace(",", ".")))
+						.filter((n) => n >= 1 && n <= 100);
+					if (nums.length) weight = nums[0];
+				}
+				frappe.prompt(
+					[{ fieldname: "weight", label: "OCR识别的这箱重量（公斤），核对后确认", fieldtype: "Float", reqd: 1, default: weight || "" }],
+					(v) => {
+						boxes.push({ code: "OCR-" + Date.now(), weight: parseFloat(v.weight) });
+						render();
+						$body.find("#cm-scan").focus();
+					},
+					"OCR重量确认", "计入这一箱");
+			} catch (err) {
+				frappe.msgprint("OCR识别失败（需联网加载识别库、照片要拍清重量数字），可手工补填。");
+			}
 		});
 		$body.find("#cm-undo").on("click", () => {
 			const last = boxes.pop();

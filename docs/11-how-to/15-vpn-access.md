@@ -120,3 +120,82 @@ curl -I http://10.13.13.1:8080
 - **WireGuard 握手不上**：先查 UDP 51820 是否真的通
   （安全组、路由器转发、运营商是否封 UDP），再看
   `docker compose logs wireguard`。
+
+## 花生壳内网穿透 + 打开 VPN 进不去
+
+场景：ERPNext 用贝锐花生壳做内网穿透，平时用花生壳域名能进；
+一打开 VPN（代理/加速类 VPN，或公司 VPN）就进不去，关掉又能进。
+目标是开和关都能进。
+
+原因：VPN 打开后，访问花生壳域名的流量被 VPN 劫持走了——
+要么 DNS 被 VPN 换掉、解析到错误地址，要么流量绕到 VPN 出口
+再回来被花生壳节点/公司防火墙挡掉，要么 VPN 客户端禁止访问
+局域网地址。ERPNext 本身没问题，问题在客户端的流量分流。
+
+### 服务器侧先这样配
+
+叠加 `compose.vpn-access.yaml`，但绑定地址不要只绑 VPN 网卡，
+花生壳客户端要能转发到这个端口：
+
+```ini
+FRAPPE_SITE_NAME=frontend
+VPN_BIND_ADDRESS=0.0.0.0
+HTTP_PUBLISH_PORT=8080
+```
+
+花生壳映射的内网地址填服务器局域网 IP:8080（或 127.0.0.1:8080，
+看花生壳客户端装在哪台机器）。固定站点名后，花生壳域名、
+局域网 IP、VPN IP 三种地址进的都是同一个站点。
+
+### 客户端三选一（推荐第一种）
+
+**一、VPN 里给花生壳域名加直连（分流）规则**，开和关都用同一个
+花生壳地址，不用切换：
+
+- Clash / Clash Verge / Mihomo 类，在规则里加（放在最前面）：
+
+  ```yaml
+  - DOMAIN-SUFFIX,goho.co,DIRECT
+  - DOMAIN-SUFFIX,vicp.net,DIRECT
+  - DOMAIN-SUFFIX,vicp.cc,DIRECT
+  - DOMAIN-SUFFIX,oray.com,DIRECT
+  - DOMAIN-SUFFIX,oray.net,DIRECT
+  ```
+
+  用自己的域名时，把域名本身也加一条 `DOMAIN,你的域名,DIRECT`。
+- Surge / Shadowrocket / Quantumult X 类：同理加 `DOMAIN-SUFFIX,...,DIRECT`。
+- 公司 VPN（OpenVPN/WireGuard/AnyConnect 等）：改成分流模式，
+  只把公司网段走隧道（WireGuard 是 `AllowedIPs` 只写公司网段，
+  不要写 `0.0.0.0/0`）；公司 VPN 不允许改分流时，用下面第二种。
+
+**二、双地址**：关 VPN 用花生壳域名，开 VPN 用服务器局域网 IP
+（如 `http://192.168.1.100:8080`）。前提是 VPN 客户端允许访问
+局域网——在 VPN 设置里关闭「阻止局域网/本地网络」或打开
+「允许本地网络访问（Allow LAN）」。固定站点名后两个地址都能登录，
+但浏览器 Cookie 按地址分开，切换地址要重新登录一次。
+
+**三、hosts 固定解析**（DNS 被 VPN 污染时）：关 VPN 时
+`nslookup 你的花生壳域名` 记下 IP，写进系统 hosts 文件
+（Windows：`C:\Windows\System32\drivers\etc\hosts`）：
+
+```text
+<花生壳节点IP>  你的花生壳域名
+```
+
+花生壳节点 IP 可能变化，失效时重新查一次更新；能用第一种就别用这个。
+
+### 怎么判断是哪一种原因
+
+在出问题的电脑上，开和关 VPN 各跑一次，对比结果：
+
+```bat
+nslookup 你的花生壳域名
+ping 你的花生壳域名
+curl -I http://你的花生壳域名:映射端口
+```
+
+- 开 VPN 后 nslookup 结果变了/解析失败 → DNS 问题，用第一种或第三种；
+- 解析一样但 ping/curl 超时 → 流量被 VPN 劫持或挡掉，用第一种或第二种；
+- 能打开但报 404/Site not found → 站点名问题，服务器侧固定
+  `FRAPPE_SITE_NAME`（见上）；
+- 局域网 IP 也打不开 → VPN 禁止局域网访问，改 VPN 的 Allow LAN 设置。

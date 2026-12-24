@@ -128,6 +128,21 @@
    "label": "厂号(SIF)",
    "fieldtype": "Data",
    "in_list_view": 1
+  },
+  {
+   "fieldname": "unit",
+   "label": "单位(箱/袋)",
+   "fieldtype": "Data"
+  },
+  {
+   "fieldname": "base_per_layer",
+   "label": "每层几底",
+   "fieldtype": "Int"
+  },
+  {
+   "fieldname": "layers",
+   "label": "层数",
+   "fieldtype": "Int"
   }
  ],
  "permissions": [

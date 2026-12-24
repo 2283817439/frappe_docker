@@ -290,6 +290,7 @@ def create_board_labels(
 	item_code, warehouse, total_tons, per_board_kg, per_box_kg=0,
 	manufacturer="", production_date=None, shelf_life_days=0,
 	supplier_barcode="", batch_no="", submit=1,
+	boxes_per_board=0, unit="箱", base_per_layer=0, layers=0, plant_no="",
 ):
 	"""来料建板：建批次 + 入库 + 逐板生成新二维码/条码标签。
 
@@ -360,6 +361,13 @@ def create_board_labels(
 		label.remaining_kg = weight
 		label.status = "在库"
 		label.stock_entry = entry.name
+		label.plant_no = plant_no
+		label.unit = unit
+		label.base_per_layer = int(base_per_layer or 0)
+		label.layers = int(layers or 0)
+		if int(boxes_per_board or 0):
+			label.box_count = int(boxes_per_board) if weight >= float(per_board_kg) - 1e-9 else max(
+				1, round(weight / float(per_box_kg))) if float(per_box_kg or 0) else int(boxes_per_board)
 		label.insert(ignore_permissions=True)
 		labels.append({
 			"label_code": code, "item_code": item_code, "item_name": item.item_name,
@@ -368,7 +376,9 @@ def create_board_labels(
 			"shelf_life_days": shelf, "total_tons": float(total_tons),
 			"per_board_kg": float(per_board_kg), "per_box_kg": float(per_box_kg or 0),
 			"board_no": i, "board_count": len(boards), "board_weight_kg": weight,
-			"warehouse": warehouse,
+			"warehouse": warehouse, "plant_no": plant_no, "unit": unit,
+			"box_count": label.box_count, "base_per_layer": int(base_per_layer or 0),
+			"layers": int(layers or 0),
 		})
 	frappe.db.commit()
 	return {

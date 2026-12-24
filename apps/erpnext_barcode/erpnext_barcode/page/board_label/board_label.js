@@ -100,8 +100,8 @@ frappe.pages["board-label"].on_page_load = function (wrapper) {
 					物料：${frappe.utils.escape_html(l.item_code)}　批次：${frappe.utils.escape_html(l.batch_no || "")}<br>
 					厂家：${frappe.utils.escape_html(l.manufacturer || "")}${l.plant_no ? "　厂号：" + frappe.utils.escape_html(l.plant_no) : ""}<br>
 					生产日期：${l.production_date}　保质期至：${l.expiry_date || "-"}（${l.shelf_life_days}天）<br>
-					本批 ${l.total_tons} 吨，每板 ${l.per_board_kg} 公斤，每箱 ${l.per_box_kg} 公斤<br>
-					<b>第 ${l.board_no} / ${l.board_count} 板，本板 ${l.board_weight_kg} 公斤${l.box_count ? "（" + l.box_count + " 箱）" : ""}</b>
+					本批 ${l.total_tons} 吨，每板 ${l.per_board_kg} 公斤，每${l.unit || "箱"} ${l.per_box_kg} 公斤${l.base_per_layer && l.layers ? "，" + l.base_per_layer + "底×" + l.layers + "层" : ""}<br>
+					<b>第 ${l.board_no} / ${l.board_count} 板，本板 ${l.board_weight_kg} 公斤${l.box_count ? "（" + l.box_count + " " + (l.unit || "箱") + "）" : ""}</b>
 				</div>
 				<div class="codes"><div class="bl-qr"></div><svg class="bl-barcode"></svg></div>
 				<div class="r">${l.label_code}</div>
@@ -281,6 +281,98 @@ frappe.pages["board-label"].on_page_load = function (wrapper) {
 						const ev = new CustomEvent("cm-labels", { detail: d.labels || [] });
 						document.dispatchEvent(ev);
 						boxes.length = 0; seen.clear(); render();
+					},
+				}));
+		});
+	};
+})();
+
+// ---- 定重码板：扫第一箱后填每箱/袋公斤、几底几层、来了多少箱，自动算板重总重 ----
+(function () {
+	const page = frappe.pages["board-label"];
+	const orig = page.on_page_load;
+	page.on_page_load = function (wrapper) {
+		orig(wrapper);
+		const $body = $(wrapper).find(".layout-main-section");
+		$body.append(`
+			<hr>
+			<h4>定重码板计算（国内定重箱/袋）</h4>
+			<p class="text-muted">扫第一箱带出物料后填：每箱/每袋多少公斤、一板几底几层
+			（或直接填一板多少箱/袋）、来了多少箱/袋，自动算一板总公斤、总公斤和板数。</p>
+			<div class="bl-form">
+				<div class="form-group"><label>单位</label>
+					<select id="dz-unit" class="form-control"><option>箱</option><option>袋</option></select></div>
+				<div class="form-group"><label>每箱/每袋（公斤）</label>
+					<input id="dz-per-box" type="number" step="any" class="form-control"></div>
+				<div class="form-group"><label>每层几底（箱/袋）</label>
+					<input id="dz-base" type="number" class="form-control"></div>
+				<div class="form-group"><label>几层</label>
+					<input id="dz-layers" type="number" class="form-control"></div>
+				<div class="form-group"><label>一板多少箱/袋（自动=底×层，可改）</label>
+					<input id="dz-per-board-boxes" type="number" class="form-control"></div>
+				<div class="form-group"><label>来了多少箱/袋</label>
+					<input id="dz-total-boxes" type="number" class="form-control"></div>
+			</div>
+			<div id="dz-calc" style="font-size:18px;margin:10px 0"></div>
+			<button class="btn btn-primary" id="dz-create">按箱数生成入库+逐板标签</button>
+		`);
+		function calc() {
+			const unit = $body.find("#dz-unit").val();
+			const perBox = parseFloat($body.find("#dz-per-box").val()) || 0;
+			const base = parseInt($body.find("#dz-base").val()) || 0;
+			const layers = parseInt($body.find("#dz-layers").val()) || 0;
+			if (base && layers) $body.find("#dz-per-board-boxes").val(base * layers);
+			const perBoardBoxes = parseInt($body.find("#dz-per-board-boxes").val()) || 0;
+			const totalBoxes = parseInt($body.find("#dz-total-boxes").val()) || 0;
+			if (!(perBox && perBoardBoxes && totalBoxes)) {
+				$body.find("#dz-calc").text("");
+				return null;
+			}
+			const boardKg = perBox * perBoardBoxes;
+			const totalKg = perBox * totalBoxes;
+			const boards = Math.ceil(totalBoxes / perBoardBoxes);
+			const lastBoxes = totalBoxes - perBoardBoxes * (boards - 1);
+			$body.find("#dz-calc").html(
+				`一板 <b>${perBoardBoxes}</b> ${unit}（${base || "-"}底 × ${layers || "-"}层）× 每${unit} ${perBox} 公斤 = 一板 <b>${boardKg}</b> 公斤；` +
+				`来了 <b>${totalBoxes}</b> ${unit} = 共 <b>${totalKg}</b> 公斤（${(totalKg / 1000).toFixed(3)} 吨），` +
+				`共 <b>${boards}</b> 板` + (lastBoxes !== perBoardBoxes ? `，最后一板 ${lastBoxes} ${unit} / ${lastBoxes * perBox} 公斤` : ""));
+			// 同步到上方表单
+			$body.find("#bl-tons").val(totalKg / 1000);
+			$body.find("#bl-per-board").val(boardKg);
+			$body.find("#bl-per-box").val(perBox);
+			return { unit, perBox, base, layers, perBoardBoxes, totalBoxes, boardKg, totalKg, boards };
+		}
+		$body.find("#dz-unit,#dz-per-box,#dz-base,#dz-layers,#dz-per-board-boxes,#dz-total-boxes")
+			.on("input change", calc);
+		$body.find("#dz-create").on("click", () => {
+			const c = calc();
+			if (!c) { frappe.msgprint("每箱/袋公斤、一板箱数、来了多少箱都要填"); return; }
+			const item = $body.find("#bl-item input").val();
+			const wh = $body.find("#bl-wh input").val();
+			if (!item || !wh) { frappe.msgprint("先在上面扫第一箱带出物料并选仓库"); return; }
+			frappe.confirm(
+				`入库 ${c.totalBoxes} ${c.unit}、${c.totalKg} 公斤、${c.boards} 板并打印逐板标签？`,
+				() => frappe.call({
+					method: "erpnext_barcode.api.create_board_labels",
+					args: {
+						item_code: item, warehouse: wh,
+						total_tons: c.totalKg / 1000, per_board_kg: c.boardKg,
+						per_box_kg: c.perBox,
+						manufacturer: $body.find("#bl-mfr").val(),
+						production_date: $body.find("#bl-prod").val(),
+						shelf_life_days: $body.find("#bl-shelf").val() || 0,
+						supplier_barcode: $body.find("#bl-supplier").val(),
+						batch_no: $body.find("#bl-batch").val(),
+						boxes_per_board: c.perBoardBoxes, unit: c.unit,
+						base_per_layer: c.base, layers: c.layers,
+						plant_no: $body.find("#cm-plant").val().trim().toUpperCase().replace(/[\s\-]/g, ""),
+						submit: 1,
+					},
+					freeze: true,
+					callback(r) {
+						const d = r.message || {};
+						frappe.msgprint(`已入库 ${d.total_kg} 公斤，共 ${d.board_count} 板，批次 ${d.batch_no}，入库单 ${d.stock_entry}。标签在上方打印区。`);
+						document.dispatchEvent(new CustomEvent("cm-labels", { detail: d.labels || [] }));
 					},
 				}));
 		});

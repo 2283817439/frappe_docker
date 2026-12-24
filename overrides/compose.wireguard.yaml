@@ -1,0 +1,52 @@
+# WireGuard VPN 服务端：没有现成 VPN 时，用这个给 ERPNext 开一个。
+# 电脑、手机、PDA 装 WireGuard 客户端扫码导入配置，连上后访问
+# http://10.13.13.1:8080 即可进 ERPNext（配合 compose.vpn-access.yaml）。
+#
+# 必填 .env：
+#   WG_SERVER_URL=服务器公网IP或域名（客户端连这个地址找服务器）
+# 可选：
+#   WG_PEERS=phone,laptop,pda        要生成几份客户端配置（逗号分隔名字）
+#   WG_ALLOWED_IPS=10.13.13.0/24     客户端哪些流量走 VPN（分流，默认只走 VPN 网段，
+#                                    上网流量不绕服务器；要访问服务器所在局域网
+#                                    其它机器时加上局域网网段，如
+#                                    10.13.13.0/24,192.168.1.0/24）
+#   WG_SERVER_PORT=51820             UDP 端口，云服务器安全组/路由器要放行转发
+#
+# 注意：
+# - 宿主机内核要支持 WireGuard（Linux 5.6+ 一般都有），容器需要
+#   NET_ADMIN 权限；云服务器没问题，部分受限容器环境跑不了。
+# - 客户端配置（含私钥）生成在 wireguard-config 卷里，不要提交到 Git、
+#   不要发给无关的人；一人一份，丢了就删掉对应 peer 重新生成。
+# - 服务器在家里/公司内网、没有公网 IP 时，外网连不进来，需要路由器
+#   做 UDP 端口转发，或改用 Tailscale 这类组网工具（那时不用本文件，
+#   只用 compose.vpn-access.yaml 并把 VPN_BIND_ADDRESS 设为 Tailscale IP）。
+
+services:
+  wireguard:
+    image: lscr.io/linuxserver/wireguard:latest
+    container_name: wireguard
+    cap_add:
+      - NET_ADMIN
+      - SYS_MODULE
+    environment:
+      - PUID=1000
+      - PGID=1000
+      - TZ=${TZ:-Asia/Shanghai}
+      - SERVERURL=${WG_SERVER_URL:?Set WG_SERVER_URL to the server public IP or domain}
+      - SERVERPORT=${WG_SERVER_PORT:-51820}
+      - PEERS=${WG_PEERS:-phone,laptop,pda}
+      - PEERDNS=auto
+      - INTERNAL_SUBNET=${WG_INTERNAL_SUBNET:-10.13.13.0}
+      - ALLOWEDIPS=${WG_ALLOWED_IPS:-10.13.13.0/24}
+      - LOG_CONFS=true
+    volumes:
+      - wireguard-config:/config
+      - /lib/modules:/lib/modules:ro
+    ports:
+      - "${WG_SERVER_PORT:-51820}:${WG_SERVER_PORT:-51820}/udp"
+    sysctls:
+      - net.ipv4.conf.all.src_valid_mark=1
+    restart: unless-stopped
+
+volumes:
+  wireguard-config:

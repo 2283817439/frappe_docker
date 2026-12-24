@@ -1,0 +1,30 @@
+# VPN 访问：打开 VPN 后用内网/VPN 地址也能进 ERPNext 网站。
+#
+# 解决两个常见问题：
+# 1. 站点按访问域名/IP 识别（FRAPPE_SITE_NAME_HEADER 默认 $host），
+#    换成 VPN 地址访问时对不上站点，报 404 / Site not found。
+#    这里把站点名固定为 FRAPPE_SITE_NAME（默认 frontend），
+#    无论用局域网 IP、VPN IP 还是域名访问，都进同一个站点。
+# 2. 前端端口没有发布到宿主机，或只绑了 127.0.0.1，VPN 客户端连不上。
+#    这里发布 HTTP_PUBLISH_PORT（默认 8080），绑定地址用
+#    VPN_BIND_ADDRESS 控制。
+#
+# 安全建议：只想让 VPN 里的人访问时，把 VPN_BIND_ADDRESS 设为服务器的
+# VPN 网卡 IP（如 WireGuard 的 10.13.13.1 或 Tailscale 的 100.x.x.x），
+# 这样公网和局域网都扫不到这个端口。默认 0.0.0.0 是全部网卡，
+# 此时务必用防火墙限制来源（见 docs/11-how-to/15-vpn-access.md）。
+#
+# 用法（代替 compose.noproxy.yaml，不要两个一起用，端口会冲突）：
+#   docker compose -f compose.yaml -f overrides/compose.mariadb.yaml \
+#     -f overrides/compose.redis.yaml -f overrides/compose.vpn-access.yaml up -d
+# 没有现成 VPN 时，再叠加 overrides/compose.wireguard.yaml 自带一个。
+
+services:
+  frontend:
+    environment:
+      # 固定站点名，不再按访问地址识别
+      FRAPPE_SITE_NAME_HEADER: ${FRAPPE_SITE_NAME:-frontend}
+      # VPN 内直连没有反向代理，不要信任转发头
+      TRUST_UPSTREAM_FORWARDED_PROTO: "off"
+    ports:
+      - "${VPN_BIND_ADDRESS:-0.0.0.0}:${HTTP_PUBLISH_PORT:-8080}:${NGINX_LISTEN_PORT:-8080}"

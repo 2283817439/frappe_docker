@@ -120,6 +120,33 @@ frappe.pages["label-print"].on_page_load = function (wrapper) {
 		if (!$body.find("#lp-sheet").children().length) preview();
 		setTimeout(() => window.print(), 300);
 	});
+	page.add_inner_button("批量补齐所有物料条码", () => {
+		frappe.confirm("给所有还没有条码的物料自动生成条码（物料编码）？", () => {
+			frappe.call({
+				method: "erpnext_barcode.api.bulk_generate_barcodes",
+				freeze: true,
+				callback(r) {
+					const d = r.message || {};
+					frappe.msgprint(`共 ${d.total_items} 个物料，新生成 ${d.created} 个条码`);
+				},
+			});
+		});
+	});
+	page.add_inner_button("生成EAN13数字条码", () => {
+		const name = name_control.get_value();
+		if ($body.find("#lp-doctype").val() !== "Item" || !name) {
+			frappe.msgprint("先在标签类型选「物料」并选一个物料");
+			return;
+		}
+		frappe.call({
+			method: "erpnext_barcode.api.generate_ean13",
+			args: { item_code: name },
+			callback(r) {
+				frappe.msgprint(`已生成 EAN13 条码：${(r.message || {}).barcode}`);
+				preview();
+			},
+		});
+	});
 	page.add_inner_button("给物料补条码", () => {
 		const name = name_control.get_value();
 		if ($body.find("#lp-doctype").val() !== "Item" || !name) {

@@ -193,3 +193,63 @@ def label_data(doctype, name):
 	if doctype == "Serial No":
 		return {"title": doc.item_code, "subtitle": "序列号", "code": doc.name, "has_barcode": True}
 	return {"title": doc.warehouse_name or doc.name, "subtitle": "库位", "code": doc.name, "has_barcode": True}
+
+
+def _ean13_check_digit(twelve_digits):
+	"""EAN-13 校验位：奇位×1 + 偶位×3，补到 10 的倍数。"""
+	total = sum(int(d) * (1 if i % 2 == 0 else 3) for i, d in enumerate(twelve_digits))
+	return str((10 - total % 10) % 10)
+
+
+def auto_barcode_for_item(doc, method=None):
+	"""新建/保存物料时自动生成条码：没维护条码就用物料编码（Code128）。
+
+	挂在 Item 的 validate 事件上，保存前补上，不用人工维护。
+	已有条码（比如厂家 EAN 码）不覆盖。
+	"""
+	if doc.get("barcodes"):
+		return
+	if doc.name and not frappe.db.get_value("Item Barcode", {"barcode": doc.name}, "parent"):
+		doc.append("barcodes", {"barcode": doc.name, "barcode_type": "CODE-128"})
+
+
+@frappe.whitelist()
+def bulk_generate_barcodes():
+	"""一键给所有没条码的物料补条码（物料编码，Code128）。"""
+	if not frappe.has_permission("Item", "write"):
+		frappe.throw(_("没有物料修改权限"), frappe.PermissionError)
+	items = frappe.get_all("Item", filters={"disabled": 0}, pluck="name")
+	with_barcode = set(frappe.get_all("Item Barcode", pluck="parent"))
+	created = 0
+	for item_code in items:
+		if item_code in with_barcode:
+			continue
+		if frappe.db.get_value("Item Barcode", {"barcode": item_code}, "parent"):
+			continue
+		item = frappe.get_doc("Item", item_code)
+		item.append("barcodes", {"barcode": item_code, "barcode_type": "CODE-128"})
+		item.save(ignore_permissions=True)
+		created += 1
+	frappe.db.commit()
+	return {"total_items": len(items), "created": created}
+
+
+@frappe.whitelist()
+def generate_ean13(item_code):
+	"""给物料生成一个 EAN-13 数字条码（690 前缀店内码 + 流水号 + 校验位）。
+
+	适合物料编码太长/含中文、标签想打纯数字条码的场景。
+	"""
+	if not frappe.has_permission("Item", "write"):
+		frappe.throw(_("没有物料修改权限"), frappe.PermissionError)
+	seq = frappe.db.count("Item Barcode", {"barcode": ["like", "690%"]}) + 1
+	while True:
+		base = "690" + str(seq).rjust(9, "0")
+		code = base + _ean13_check_digit(base)
+		if not frappe.db.get_value("Item Barcode", {"barcode": code}, "parent"):
+			break
+		seq += 1
+	item = frappe.get_doc("Item", item_code)
+	item.append("barcodes", {"barcode": code, "barcode_type": "EAN"})
+	item.save()
+	return {"item_code": item_code, "barcode": code, "created": True}

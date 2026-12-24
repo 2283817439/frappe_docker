@@ -103,3 +103,23 @@ r = api.create_stock_reconciliation("成品仓 - TC", lines)
 assert r["doctype"] == "Stock Reconciliation" and r["docstatus"] == 0
 
 print("stub tests OK")
+
+# EAN13 校验位（已知样本 690123456789 -> 校验位 2）
+assert api._ean13_check_digit("690123456789") == "2"
+# 自动条码：无条码补物料编码，有条码不覆盖
+class FakeItem:
+	def __init__(self, name, barcodes):
+		self.name = name
+		self._barcodes = barcodes
+	def get(self, k):
+		return self._barcodes
+	def append(self, field, row):
+		self._barcodes.append(types.SimpleNamespace(**row))
+
+doc = FakeItem("ITEM-NEW", [])
+api.auto_barcode_for_item(doc)
+assert doc._barcodes[0].barcode == "ITEM-NEW"
+doc2 = FakeItem("ITEM-001", [types.SimpleNamespace(barcode="6901234567890")])
+api.auto_barcode_for_item(doc2)
+assert len(doc2._barcodes) == 1
+print("auto barcode tests OK")

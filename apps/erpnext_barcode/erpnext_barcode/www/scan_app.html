@@ -49,6 +49,7 @@
 						<option value="issue">扫码出库</option>
 						<option value="transfer">扫码调拨</option>
 						<option value="count">扫码盘点</option>
+						<option value="pick">生产领料（扫板标签扣库）</option>
 						<option value="query">扫码查询</option>
 					</select></div>
 				<div><label>仓库</label><select id="warehouse"></select></div>
@@ -138,6 +139,20 @@ async function handle(code) {
 		const d = await api("erpnext_barcode.api.lookup", { code });
 		if (!d.found) { beep(false); msg("没找到条码：" + code, false); focusScan(); return; }
 		beep(true);
+		if (d.type === "board") {
+			const info = d.item_code + " " + (d.item_name || "") + " 第" + d.board_no + "/" + d.board_count +
+				"板 批次" + (d.batch_no || "") + " 厂家" + (d.manufacturer || "") +
+				" 生产" + d.production_date + " 保质至" + (d.expiry_date || "-") + " 剩余" + d.remaining_kg + "公斤";
+			if ($("mode").value !== "pick") { msg(info, true); focusScan(); return; }
+			const qty = prompt(info + "\n领多少公斤？", d.remaining_kg);
+			if (qty === null) { focusScan(); return; }
+			const res = await api("erpnext_barcode.api.pick_board",
+				{ label_code: d.label_code, qty_kg: qty, submit: 1 });
+			beep(true);
+			msg("已领料扣库 " + res.picked_kg + " 公斤，本板剩余 " + res.remaining_kg +
+				" 公斤（" + res.status + "），单据 " + res.stock_entry, true);
+			focusScan(); return;
+		}
 		if (d.type === "warehouse") { $("warehouse").value = d.warehouse; msg("仓库已切换为 " + d.warehouse, true); focusScan(); return; }
 		if ($("mode").value === "query") {
 			const stock = (d.stock || []).map((s) => s.warehouse + ": " + s.actual_qty).join("；") || "无库存";
@@ -171,7 +186,7 @@ async function loadWarehouses() {
 
 async function create(submit) {
 	const mode = $("mode").value;
-	if (mode === "query") { msg("查询模式不生成单据", false); return; }
+	if (mode === "query" || mode === "pick") { msg("这个模式扫码即处理，不用生成单据", false); return; }
 	if (!state.lines.length) { msg("先扫码", false); return; }
 	if (submit && !confirm("生成并直接提交？提交后库存立即变化。")) return;
 	localStorage.setItem("scan_warehouse", $("warehouse").value);

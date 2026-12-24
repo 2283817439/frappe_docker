@@ -1,0 +1,13 @@
+{
+ "doctype": "Page",
+ "module": "erpnext_barcode",
+ "name": "board-label",
+ "page_name": "board-label",
+ "roles": [
+  {"role": "Stock User"},
+  {"role": "Stock Manager"},
+  {"role": "System Manager"}
+ ],
+ "standard": "Yes",
+ "title": "来料建板"
+}

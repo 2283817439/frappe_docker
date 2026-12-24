@@ -123,3 +123,9 @@ doc2 = FakeItem("ITEM-001", [types.SimpleNamespace(barcode="6901234567890")])
 api.auto_barcode_for_item(doc2)
 assert len(doc2._barcodes) == 1
 print("auto barcode tests OK")
+
+# 板数计算：10.5吨、每板1000kg → 11板，末板500；整除不多算
+assert api.compute_boards(10500, 1000) == [1000] * 10 + [500]
+assert api.compute_boards(10000, 1000) == [1000] * 10
+assert api.compute_boards(800, 1000) == [800]
+print("board calc tests OK")

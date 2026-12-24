@@ -24,6 +24,7 @@ frappe.pages["scan-work"].on_page_load = function (wrapper) {
 					<option value="issue">扫码出库</option>
 					<option value="transfer">扫码调拨</option>
 					<option value="count">扫码盘点</option>
+					<option value="pick">生产领料（扫板标签扣库）</option>
 					<option value="query">扫码查询</option>
 				</select></div>
 			<div id="sw-wh"></div>
@@ -108,6 +109,27 @@ frappe.pages["scan-work"].on_page_load = function (wrapper) {
 					return;
 				}
 				beep(true);
+				if (d.type === "board") {
+					const info = `${d.item_code} ${d.item_name || ""} 第${d.board_no}/${d.board_count}板 批次${d.batch_no || ""} 厂家${d.manufacturer || ""} 生产${d.production_date} 保质至${d.expiry_date || "-"} 剩余${d.remaining_kg}公斤`;
+					if (state.mode !== "pick") { msg(info, true); focus(); return; }
+					frappe.prompt(
+						[{ fieldname: "qty", label: info + "，领多少公斤", fieldtype: "Float", default: d.remaining_kg }],
+						(values) => {
+							frappe.call({
+								method: "erpnext_barcode.api.pick_board",
+								args: { label_code: d.label_code, qty_kg: values.qty, submit: 1 },
+								freeze: true,
+								callback(r) {
+									const res = r.message || {};
+									beep(true);
+									msg(`已领料扣库 ${res.picked_kg} 公斤，本板剩余 ${res.remaining_kg} 公斤（${res.status}），单据 ${res.stock_entry}`, true);
+									focus();
+								},
+							});
+						},
+						"生产领料", "确认扣库");
+					return;
+				}
 				if (d.type === "warehouse") {
 					wh.set_value(d.warehouse);
 					msg(`仓库已切换为 ${d.warehouse}`, true);
@@ -160,7 +182,7 @@ frappe.pages["scan-work"].on_page_load = function (wrapper) {
 	$body.find("#sw-clear").on("click", () => { state.lines = []; render(); focus(); });
 
 	function create(submit) {
-		if (state.mode === "query") { msg("查询模式不生成单据", false); return; }
+		if (state.mode === "query" || state.mode === "pick") { msg("这个模式扫码即处理，不用生成单据", false); return; }
 		if (!state.lines.length) { msg("先扫码", false); return; }
 		const warehouse = wh.get_value();
 		if (!warehouse) { msg("先选仓库（也可以扫库位标签）", false); return; }

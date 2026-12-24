@@ -46,6 +46,21 @@ def lookup(code):
 	if not code:
 		frappe.throw(_("条码为空"))
 
+	if frappe.db.exists("Material Board Label", code):
+		label = frappe.get_doc("Material Board Label", code)
+		return {
+			"found": True, "type": "board", "code": code,
+			"label_code": label.name, "item_code": label.item_code,
+			"item_name": label.item_name, "batch_no": label.batch_no,
+			"warehouse": label.warehouse, "manufacturer": label.manufacturer,
+			"production_date": str(label.production_date or ""),
+			"expiry_date": str(label.expiry_date or ""),
+			"board_no": label.board_no, "board_count": label.board_count,
+			"board_weight_kg": label.board_weight_kg,
+			"remaining_kg": label.remaining_kg, "status": label.status,
+			"per_box_kg": label.per_box_kg,
+		}
+
 	parent = frappe.db.get_value("Item Barcode", {"barcode": code}, "parent")
 	if parent:
 		return {"found": True, "type": "item", "code": code, **_item_info(parent)}
@@ -253,3 +268,143 @@ def generate_ean13(item_code):
 	item.append("barcodes", {"barcode": code, "barcode_type": "EAN"})
 	item.save()
 	return {"item_code": item_code, "barcode": code, "created": True}
+
+
+def compute_boards(total_kg, per_board_kg):
+	"""总重 ÷ 每板重 → 每板重量列表，最后一板是余数。例：10500kg、每板1000 → 10板1000 + 1板500。"""
+	import math
+
+	total_kg = float(total_kg)
+	per_board_kg = float(per_board_kg)
+	if total_kg <= 0 or per_board_kg <= 0:
+		frappe.throw(_("总重和每板重量必须大于 0"))
+	count = math.ceil(total_kg / per_board_kg - 1e-9)
+	boards = [per_board_kg] * (count - 1)
+	boards.append(round(total_kg - per_board_kg * (count - 1), 3))
+	return boards
+
+
+@frappe.whitelist()
+def create_board_labels(
+	item_code, warehouse, total_tons, per_board_kg, per_box_kg=0,
+	manufacturer="", production_date=None, shelf_life_days=0,
+	supplier_barcode="", batch_no="", submit=1,
+):
+	"""来料建板：建批次 + 入库 + 逐板生成新二维码/条码标签。
+
+	扫厂家条码得到物料后调用：填总吨数、每板公斤、每箱公斤、厂家、
+	生产日期、保质期，自动算板数，每板一个唯一标签码
+	（MB-日期-流水-板号），返回全部标签数据供打印。
+	库存按公斤入账（物料库存单位须为公斤/Kg）。
+	"""
+	from frappe.utils import add_days, getdate, nowdate
+
+	if not frappe.has_permission("Stock Entry", "create"):
+		frappe.throw(_("没有入库创建权限"), frappe.PermissionError)
+	item = frappe.get_cached_doc("Item", item_code)
+	total_kg = float(total_tons) * 1000
+	boards = compute_boards(total_kg, per_board_kg)
+	prod_date = getdate(production_date) if production_date else getdate(nowdate())
+	shelf = int(shelf_life_days or 0)
+	expiry = add_days(prod_date, shelf) if shelf else None
+
+	# 批次：没给批次号就自动生成
+	if not batch_no:
+		batch_no = "B" + prod_date.strftime("%Y%m%d") + "-" + item_code
+	if item.has_batch_no and not frappe.db.exists("Batch", batch_no):
+		batch = frappe.new_doc("Batch")
+		batch.batch_id = batch_no
+		batch.item = item_code
+		if expiry:
+			batch.expiry_date = expiry
+		batch.insert(ignore_permissions=True)
+	elif not item.has_batch_no:
+		batch_no = ""
+
+	# 入库单（物料移动-入库），按总公斤
+	entry = frappe.new_doc("Stock Entry")
+	entry.stock_entry_type = "Material Receipt"
+	entry.purpose = "Material Receipt"
+	row = {"item_code": item_code, "qty": total_kg, "t_warehouse": warehouse}
+	if batch_no:
+		row["batch_no"] = batch_no
+		row["use_serial_batch_fields"] = 1
+	entry.append("items", row)
+	entry.insert()
+	if int(submit or 0):
+		entry.submit()
+
+	# 逐板标签
+	seq_base = frappe.db.count("Material Board Label") + 1
+	labels = []
+	for i, weight in enumerate(boards, start=1):
+		code = "MB{}-{:04d}-{:02d}".format(prod_date.strftime("%y%m%d"), seq_base, i)
+		label = frappe.new_doc("Material Board Label")
+		label.label_code = code
+		label.item_code = item_code
+		label.item_name = item.item_name
+		label.batch_no = batch_no or None
+		label.warehouse = warehouse
+		label.manufacturer = manufacturer
+		label.supplier_barcode = supplier_barcode
+		label.production_date = prod_date
+		label.expiry_date = expiry
+		label.shelf_life_days = shelf
+		label.total_weight_kg = total_kg
+		label.per_board_kg = float(per_board_kg)
+		label.per_box_kg = float(per_box_kg or 0)
+		label.board_no = i
+		label.board_count = len(boards)
+		label.board_weight_kg = weight
+		label.remaining_kg = weight
+		label.status = "在库"
+		label.stock_entry = entry.name
+		label.insert(ignore_permissions=True)
+		labels.append({
+			"label_code": code, "item_code": item_code, "item_name": item.item_name,
+			"batch_no": batch_no, "manufacturer": manufacturer,
+			"production_date": str(prod_date), "expiry_date": str(expiry or ""),
+			"shelf_life_days": shelf, "total_tons": float(total_tons),
+			"per_board_kg": float(per_board_kg), "per_box_kg": float(per_box_kg or 0),
+			"board_no": i, "board_count": len(boards), "board_weight_kg": weight,
+			"warehouse": warehouse,
+		})
+	frappe.db.commit()
+	return {
+		"stock_entry": entry.name, "batch_no": batch_no,
+		"board_count": len(boards), "total_kg": total_kg, "labels": labels,
+	}
+
+
+@frappe.whitelist()
+def pick_board(label_code, qty_kg=None, submit=1):
+	"""生产领料：扫板标签扣库。qty_kg 不填 = 整板剩余全部领走。"""
+	if not frappe.has_permission("Stock Entry", "create"):
+		frappe.throw(_("没有领料创建权限"), frappe.PermissionError)
+	label = frappe.get_doc("Material Board Label", label_code)
+	if label.remaining_kg <= 0:
+		frappe.throw(_("这板已用完：{0}").format(label_code))
+	qty = float(qty_kg) if qty_kg not in (None, "") else float(label.remaining_kg)
+	if qty <= 0 or qty > label.remaining_kg + 1e-9:
+		frappe.throw(_("领料数量 {0} 公斤不对，本板剩余 {1} 公斤").format(qty, label.remaining_kg))
+
+	entry = frappe.new_doc("Stock Entry")
+	entry.stock_entry_type = "Material Issue"
+	entry.purpose = "Material Issue"
+	row = {"item_code": label.item_code, "qty": qty, "s_warehouse": label.warehouse}
+	if label.batch_no:
+		row["batch_no"] = label.batch_no
+		row["use_serial_batch_fields"] = 1
+	entry.append("items", row)
+	entry.insert()
+	if int(submit or 0):
+		entry.submit()
+
+	label.remaining_kg = round(label.remaining_kg - qty, 3)
+	label.status = "已用完" if label.remaining_kg <= 0 else "部分领用"
+	label.save(ignore_permissions=True)
+	frappe.db.commit()
+	return {
+		"stock_entry": entry.name, "label_code": label_code,
+		"picked_kg": qty, "remaining_kg": label.remaining_kg, "status": label.status,
+	}

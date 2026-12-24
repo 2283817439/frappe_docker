@@ -1,0 +1,146 @@
+{
+ "doctype": "DocType",
+ "name": "Material Board Label",
+ "module": "erpnext_barcode",
+ "custom": 0,
+ "editable_grid": 1,
+ "engine": "InnoDB",
+ "track_changes": 1,
+ "autoname": "field:label_code",
+ "title_field": "label_code",
+ "fields": [
+  {
+   "fieldname": "label_code",
+   "label": "标签码",
+   "fieldtype": "Data",
+   "reqd": 1,
+   "unique": 1,
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "item_code",
+   "label": "物料",
+   "fieldtype": "Link",
+   "options": "Item",
+   "reqd": 1,
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "item_name",
+   "label": "物料名称",
+   "fieldtype": "Data"
+  },
+  {
+   "fieldname": "batch_no",
+   "label": "批次",
+   "fieldtype": "Link",
+   "options": "Batch"
+  },
+  {
+   "fieldname": "warehouse",
+   "label": "仓库",
+   "fieldtype": "Link",
+   "options": "Warehouse",
+   "reqd": 1
+  },
+  {
+   "fieldname": "manufacturer",
+   "label": "生产厂家",
+   "fieldtype": "Data"
+  },
+  {
+   "fieldname": "supplier_barcode",
+   "label": "厂家条码",
+   "fieldtype": "Data"
+  },
+  {
+   "fieldname": "production_date",
+   "label": "生产日期",
+   "fieldtype": "Date"
+  },
+  {
+   "fieldname": "expiry_date",
+   "label": "保质期至",
+   "fieldtype": "Date"
+  },
+  {
+   "fieldname": "shelf_life_days",
+   "label": "保质期(天)",
+   "fieldtype": "Int"
+  },
+  {
+   "fieldname": "total_weight_kg",
+   "label": "本批总重(公斤)",
+   "fieldtype": "Float"
+  },
+  {
+   "fieldname": "per_board_kg",
+   "label": "每板(公斤)",
+   "fieldtype": "Float"
+  },
+  {
+   "fieldname": "per_box_kg",
+   "label": "每箱(公斤)",
+   "fieldtype": "Float"
+  },
+  {
+   "fieldname": "board_no",
+   "label": "第几板",
+   "fieldtype": "Int",
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "board_count",
+   "label": "共几板",
+   "fieldtype": "Int"
+  },
+  {
+   "fieldname": "board_weight_kg",
+   "label": "本板重量(公斤)",
+   "fieldtype": "Float"
+  },
+  {
+   "fieldname": "remaining_kg",
+   "label": "剩余(公斤)",
+   "fieldtype": "Float",
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "status",
+   "label": "状态",
+   "fieldtype": "Select",
+   "options": "在库\n部分领用\n已用完",
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "stock_entry",
+   "label": "入库单",
+   "fieldtype": "Link",
+   "options": "Stock Entry"
+  }
+ ],
+ "permissions": [
+  {
+   "role": "Stock User",
+   "read": 1,
+   "write": 1,
+   "create": 1
+  },
+  {
+   "role": "Stock Manager",
+   "read": 1,
+   "write": 1,
+   "create": 1,
+   "delete": 1
+  },
+  {
+   "role": "System Manager",
+   "read": 1,
+   "write": 1,
+   "create": 1,
+   "delete": 1
+  }
+ ],
+ "sort_field": "creation",
+ "sort_order": "DESC"
+}

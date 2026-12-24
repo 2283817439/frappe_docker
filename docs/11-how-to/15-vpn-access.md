@@ -160,10 +160,15 @@ HTTP_PUBLISH_PORT=8080
   - DOMAIN-SUFFIX,vicp.cc,DIRECT
   - DOMAIN-SUFFIX,oray.com,DIRECT
   - DOMAIN-SUFFIX,oray.net,DIRECT
+  - DOMAIN-SUFFIX,vicp.fun,DIRECT
   ```
 
   用自己的域名时，把域名本身也加一条 `DOMAIN,你的域名,DIRECT`。
 - Surge / Shadowrocket / Quantumult X 类：同理加 `DOMAIN-SUFFIX,...,DIRECT`。
+- 365VPN 类一键 VPN：先把模式从「全局」切到「智能分流」，
+  国内域名本应直连；还进不去就在它的路由/分流设置里给花生壳
+  域名（如 `vicp.fun` 后缀）加自定义直连规则。没有这个设置时，
+  用下面第二种双地址，或在 Windows 系统代理例外里加 `*.vicp.fun`。
 - 公司 VPN（OpenVPN/WireGuard/AnyConnect 等）：改成分流模式，
   只把公司网段走隧道（WireGuard 是 `AllowedIPs` 只写公司网段，
   不要写 `0.0.0.0/0`）；公司 VPN 不允许改分流时，用下面第二种。

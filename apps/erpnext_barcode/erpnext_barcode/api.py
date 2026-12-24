@@ -60,6 +60,7 @@ def lookup(code):
 			"remaining_kg": label.remaining_kg, "status": label.status,
 			"per_box_kg": label.per_box_kg,
 			"plant_no": label.plant_no,
+			"fifo": fifo_info(label.item_code, label.warehouse, label.batch_no),
 		}
 
 	parent = frappe.db.get_value("Item Barcode", {"barcode": code}, "parent")
@@ -395,6 +396,13 @@ def pick_board(label_code, qty_kg=None, submit=1):
 	label = frappe.get_doc("Material Board Label", label_code)
 	if label.remaining_kg <= 0:
 		frappe.throw(_("这板已用完：{0}").format(label_code))
+	info = fifo_info(label.item_code, label.warehouse, label.batch_no)
+	if not info["is_earliest"]:
+		frappe.throw(_(
+			"先进先出拦截：最早批次是 {0}（剩余 {1} 公斤，保质期至 {2}），"
+			"必须先领最早批次，不能先领 {3}").format(
+			info["earliest_batch"], info["earliest_remaining_kg"],
+			info["earliest_expiry"] or "-", label.batch_no or "-"))
 	qty = float(qty_kg) if qty_kg not in (None, "") else float(label.remaining_kg)
 	if qty <= 0 or qty > label.remaining_kg + 1e-9:
 		frappe.throw(_("领料数量 {0} 公斤不对，本板剩余 {1} 公斤").format(qty, label.remaining_kg))
@@ -663,3 +671,54 @@ def ai_recognize_label(image_base64):
 	plant = re.search(r"SIF[\s\-:]*(\d{1,5})", str(result.get("plant_no", "")), re.I)
 	result["plant_no"] = "SIF" + plant.group(1) if plant else ""
 	return result
+
+
+def fifo_batches(item_code, warehouse=None):
+	"""先进先出批次队列：有剩余的板标签按批次汇总，
+	保质期最早优先，其次生产日期、入库时间。"""
+	filters = {"item_code": item_code, "remaining_kg": [">", 0]}
+	if warehouse:
+		filters["warehouse"] = warehouse
+	labels = frappe.get_all(
+		"Material Board Label", filters=filters,
+		fields=["batch_no", "remaining_kg", "expiry_date", "production_date",
+			"plant_no", "manufacturer", "creation"],
+		order_by="expiry_date asc, production_date asc, creation asc")
+	batches = {}
+	for row in labels:
+		key = row.batch_no or ""
+		b = batches.setdefault(key, {
+			"batch_no": key, "remaining_kg": 0, "boards": 0,
+			"expiry_date": str(row.expiry_date or ""),
+			"production_date": str(row.production_date or ""),
+			"plant_no": row.plant_no or "", "manufacturer": row.manufacturer or "",
+			"_sort": (str(row.expiry_date or "9999"), str(row.production_date or "9999"),
+				str(row.creation)),
+		})
+		b["remaining_kg"] = round(b["remaining_kg"] + row.remaining_kg, 3)
+		b["boards"] += 1
+	ordered = sorted(batches.values(), key=lambda b: b["_sort"])
+	for b in ordered:
+		b.pop("_sort")
+	return ordered
+
+
+def fifo_info(item_code, warehouse, batch_no):
+	batches = fifo_batches(item_code, warehouse)
+	if not batches:
+		return {"is_earliest": True, "earliest_batch": batch_no or "",
+			"earliest_remaining_kg": 0, "earliest_expiry": "", "batches": []}
+	earliest = batches[0]
+	return {
+		"is_earliest": (batch_no or "") == earliest["batch_no"],
+		"earliest_batch": earliest["batch_no"],
+		"earliest_remaining_kg": earliest["remaining_kg"],
+		"earliest_expiry": earliest["expiry_date"],
+		"batches": batches,
+	}
+
+
+@frappe.whitelist()
+def fifo_suggestion(item_code, warehouse=None):
+	"""领料弹窗用：返回先进先出批次队列，最早批次排第一。"""
+	return {"item_code": item_code, "batches": fifo_batches(item_code, warehouse)}

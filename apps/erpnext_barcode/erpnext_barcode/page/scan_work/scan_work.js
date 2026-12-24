@@ -112,6 +112,11 @@ frappe.pages["scan-work"].on_page_load = function (wrapper) {
 				if (d.type === "board") {
 					const info = `${d.item_code} ${d.item_name || ""} 第${d.board_no}/${d.board_count}板 批次${d.batch_no || ""} 厂家${d.manufacturer || ""} 生产${d.production_date} 保质至${d.expiry_date || "-"} 剩余${d.remaining_kg}公斤`;
 					if (state.mode !== "pick") { msg(info, true); focus(); return; }
+					if (d.fifo && !d.fifo.is_earliest) {
+						frappe.msgprint(`先进先出：最早批次是 ${d.fifo.earliest_batch}，剩余 ${d.fifo.earliest_remaining_kg} 公斤（保质期至 ${d.fifo.earliest_expiry || "-"}），必须先领最早批次，这板不能先领。`);
+						focus(); return;
+					}
+					if (d.fifo) info += `【先进先出：本批是最早批次，共剩余 ${d.fifo.earliest_remaining_kg} 公斤】`;
 					frappe.prompt(
 						[{ fieldname: "qty", label: info + "，领多少公斤", fieldtype: "Float", default: d.remaining_kg }],
 						(values) => {

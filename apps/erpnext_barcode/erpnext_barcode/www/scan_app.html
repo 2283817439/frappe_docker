@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
 <meta name="theme-color" content="#1f6feb">
 <link rel="manifest" href="/scan-app-manifest.json">
-<title>ERP扫码</title>
+<title>磐枢扫码</title>
 <style>
 	*{box-sizing:border-box}body{margin:0;font-family:-apple-system,"PingFang SC","Microsoft YaHei",sans-serif;background:#f5f6f8;color:#222}
 	header{background:#1f6feb;color:#fff;padding:14px 16px;font-size:18px;font-weight:600;display:flex;justify-content:space-between;align-items:center}
@@ -144,6 +144,13 @@ async function handle(code) {
 				"板 批次" + (d.batch_no || "") + " 厂家" + (d.manufacturer || "") +
 				" 生产" + d.production_date + " 保质至" + (d.expiry_date || "-") + " 剩余" + d.remaining_kg + "公斤";
 			if ($("mode").value !== "pick") { msg(info, true); focusScan(); return; }
+			if (d.fifo && !d.fifo.is_earliest) {
+				alert("先进先出：最早批次是 " + d.fifo.earliest_batch + "，剩余 " +
+					d.fifo.earliest_remaining_kg + " 公斤（保质期至 " + (d.fifo.earliest_expiry || "-") +
+					"），必须先领最早批次，这板不能先领。");
+				focusScan(); return;
+			}
+			if (d.fifo) info += "【先进先出：本批是最早批次，共剩余 " + d.fifo.earliest_remaining_kg + " 公斤】";
 			const qty = prompt(info + "\n领多少公斤？", d.remaining_kg);
 			if (qty === null) { focusScan(); return; }
 			const res = await api("erpnext_barcode.api.pick_board",

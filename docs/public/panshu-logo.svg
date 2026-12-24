@@ -1,0 +1,30 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 240 240">
+  <defs>
+    <linearGradient id="stone" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#1f4e79"/>
+      <stop offset="1" stop-color="#0d2b45"/>
+    </linearGradient>
+    <linearGradient id="gold" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#f2c14e"/>
+      <stop offset="1" stop-color="#d98a1f"/>
+    </linearGradient>
+  </defs>
+  <!-- 磐：六边形磐石基座 -->
+  <polygon points="120,14 202,60 202,150 120,196 38,150 38,60" fill="url(#stone)"/>
+  <polygon points="120,14 202,60 120,88 38,60" fill="#2e6ea6" opacity="0.55"/>
+  <!-- 枢：中心枢纽与四向辐条 -->
+  <g stroke="url(#gold)" stroke-width="11" stroke-linecap="round">
+    <line x1="120" y1="105" x2="120" y2="52"/>
+    <line x1="120" y1="105" x2="168" y2="133"/>
+    <line x1="120" y1="105" x2="72" y2="133"/>
+    <line x1="120" y1="105" x2="120" y2="158"/>
+  </g>
+  <circle cx="120" cy="105" r="21" fill="url(#gold)"/>
+  <circle cx="120" cy="105" r="9" fill="#0d2b45"/>
+  <circle cx="120" cy="46" r="8" fill="#f2c14e"/>
+  <circle cx="174" cy="137" r="8" fill="#f2c14e"/>
+  <circle cx="66" cy="137" r="8" fill="#f2c14e"/>
+  <circle cx="120" cy="164" r="8" fill="#f2c14e"/>
+  <!-- 基座横线：稳如磐石 -->
+  <rect x="58" y="208" width="124" height="10" rx="5" fill="url(#gold)"/>
+</svg>

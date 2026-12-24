@@ -1,0 +1,13 @@
+{
+ "doctype": "Page",
+ "module": "erpnext_barcode",
+ "name": "label-print",
+ "page_name": "label-print",
+ "roles": [
+  {"role": "Stock User"},
+  {"role": "Stock Manager"},
+  {"role": "System Manager"}
+ ],
+ "standard": "Yes",
+ "title": "标签打印"
+}

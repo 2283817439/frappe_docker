@@ -1,0 +1,55 @@
+# 条码/二维码 + 扫码作业应用（apps/erpnext_barcode）快速安装。
+#
+# 把应用目录挂进每个 bench 容器，并用一次性服务在站点上安装。
+# 适合先试用；长期生产建议改用 images/layered 把应用打进自定义镜像，
+# 升级 ERPNext 时一起重建，不用每次挂载。
+#
+# 用法：
+#   docker compose -f compose.yaml -f overrides/compose.mariadb.yaml \
+#     -f overrides/compose.redis.yaml -f overrides/compose.vpn-access.yaml \
+#     -f overrides/compose.barcode.yaml up -d
+# 安装完在 ERPNext 左侧搜索「扫码作业」「标签打印」。
+# 站点名不是 frontend 时设 BARCODE_SITE_NAME。
+
+x-barcode-app: &barcode-app
+  volumes:
+    - ./apps/erpnext_barcode:/home/frappe/frappe-bench/apps/erpnext_barcode:ro
+  environment:
+    PYTHONPATH: /home/frappe/frappe-bench/apps/erpnext_barcode
+
+services:
+  backend:
+    <<: *barcode-app
+  frontend:
+    <<: *barcode-app
+  websocket:
+    <<: *barcode-app
+  queue-long:
+    <<: *barcode-app
+  queue-short:
+    <<: *barcode-app
+  scheduler:
+    <<: *barcode-app
+  barcode-install:
+    image: ${ERPNEXT_IMAGE:-frappe/erpnext}:${ERPNEXT_VERSION:-latest}
+    platform: ${DOCKER_PLATFORM:-}
+    volumes:
+      - sites:/home/frappe/frappe-bench/sites
+      - ./apps/erpnext_barcode:/home/frappe/frappe-bench/apps/erpnext_barcode:ro
+    environment:
+      PYTHONPATH: /home/frappe/frappe-bench/apps/erpnext_barcode
+      SITE_NAME: ${BARCODE_SITE_NAME:-frontend}
+    entrypoint: ["bash", "-lc"]
+    command:
+      - |
+        cd /home/frappe/frappe-bench
+        if [ ! -d "sites/$$SITE_NAME" ]; then
+          echo "site $$SITE_NAME not found, skip barcode install"
+          exit 0
+        fi
+        grep -qx erpnext_barcode sites/apps.txt || echo erpnext_barcode >> sites/apps.txt
+        bench --site "$$SITE_NAME" install-app erpnext_barcode || true
+        bench --site "$$SITE_NAME" migrate
+        bench --site "$$SITE_NAME" clear-cache
+        echo "erpnext_barcode installed on $$SITE_NAME"
+    restart: "no"

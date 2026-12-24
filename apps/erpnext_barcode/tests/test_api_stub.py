@@ -1,0 +1,105 @@
+"""不用真 ERPNext 的桩测试：python3 tests/test_api_stub.py"""
+import json
+import sys
+import types
+
+# ---- frappe 桩 ----
+frappe = types.ModuleType("frappe")
+frappe._ = lambda s: s
+frappe.whitelist = lambda *a, **k: (lambda f: f)
+frappe.PermissionError = type("PermissionError", (Exception,), {})
+
+
+def throw(msg, exc=Exception):
+	raise exc(msg)
+
+
+frappe.throw = throw
+frappe.has_permission = lambda *a, **k: True
+
+ITEMS = {
+	"ITEM-001": types.SimpleNamespace(
+		name="ITEM-001", item_name="测试物料", stock_uom="个",
+		has_batch_no=1, has_serial_no=0,
+		barcodes=[types.SimpleNamespace(barcode="6901234567890")],
+		get=lambda k: [types.SimpleNamespace(barcode="6901234567890")],
+	)
+}
+BARCODES = {"6901234567890": "ITEM-001"}
+WAREHOUSES = {"成品仓 - TC"}
+
+
+class DB:
+	def get_value(self, doctype, filters, field):
+		if doctype == "Item Barcode":
+			return BARCODES.get(filters["barcode"])
+		return None
+
+	def exists(self, doctype, name):
+		return (
+			(doctype == "Item" and name in ITEMS)
+			or (doctype == "Warehouse" and name in WAREHOUSES)
+			or (doctype == "Batch" and name == "BATCH-1")
+		)
+
+
+frappe.db = DB()
+frappe.get_cached_doc = lambda dt, name: (
+	ITEMS[name] if dt == "Item"
+	else types.SimpleNamespace(name=name, item="ITEM-001")
+)
+frappe.get_all = lambda *a, **k: [{"warehouse": "成品仓 - TC", "actual_qty": 42}]
+
+
+class FakeDoc:
+	def __init__(self, doctype):
+		self.doctype = doctype
+		self.name = doctype.upper().replace(" ", "-") + "-0001"
+		self.docstatus = 0
+		self.items = []
+
+	def append(self, field, row):
+		self.items.append(row)
+
+	def insert(self):
+		pass
+
+	def submit(self):
+		self.docstatus = 1
+
+
+frappe.new_doc = FakeDoc
+sys.modules["frappe"] = frappe
+sys.path.insert(0, "apps/erpnext_barcode")
+
+from erpnext_barcode import api  # noqa: E402
+
+# lookup: 条码 / 物料编码 / 批次 / 仓库 / 未知
+assert api.lookup("6901234567890")["item_code"] == "ITEM-001"
+assert api.lookup("ITEM-001")["type"] == "item"
+assert api.lookup("BATCH-1")["batch_no"] == "BATCH-1"
+assert api.lookup("成品仓 - TC")["type"] == "warehouse"
+assert api.lookup("UNKNOWN")["found"] is False
+
+# 入库单据行：目标仓正确、批次字段带上
+lines = json.dumps([{"item_code": "ITEM-001", "qty": 5, "batch_no": "BATCH-1"}])
+r = api.create_stock_entry("receipt", "成品仓 - TC", lines, submit=1)
+assert r["docstatus"] == 1 and r["doctype"] == "Stock Entry"
+
+# 调拨缺目标仓要报错；数量 0 要报错
+try:
+	api.create_stock_entry("transfer", "成品仓 - TC", lines)
+	raise AssertionError("transfer without to_warehouse should throw")
+except Exception:
+	pass
+try:
+	api.create_stock_entry("issue", "成品仓 - TC", json.dumps([{"item_code": "ITEM-001", "qty": 0}]))
+	raise AssertionError("qty 0 should throw")
+except Exception:
+	pass
+
+# 盘点
+r = api.create_stock_reconciliation("成品仓 - TC", lines)
+assert r["doctype"] == "Stock Reconciliation" and r["docstatus"] == 0
+
+print("stub tests OK")

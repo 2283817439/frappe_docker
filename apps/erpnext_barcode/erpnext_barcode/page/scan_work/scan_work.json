@@ -1,0 +1,13 @@
+{
+ "doctype": "Page",
+ "module": "erpnext_barcode",
+ "name": "scan-work",
+ "page_name": "scan-work",
+ "roles": [
+  {"role": "Stock User"},
+  {"role": "Stock Manager"},
+  {"role": "System Manager"}
+ ],
+ "standard": "Yes",
+ "title": "扫码作业"
+}

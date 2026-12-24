@@ -1,0 +1,48 @@
+# 简体中文前端：把 localization/zh-cn 的翻译包导入站点，
+# 并把站点默认语言、国家、货币、时区设为中文/中国/CNY/Asia/Shanghai。
+#
+# 用法（在仓库根目录，与其它 overrides 一起叠加）：
+#   docker compose -f compose.yaml -f overrides/compose.mariadb.yaml \
+#     -f overrides/compose.redis.yaml -f overrides/compose.zh-cn.yaml up -d
+#
+# 说明：这是一次性任务服务，站点建好后运行一次即退出；重复运行是幂等的
+# （已有条目只更新变化的部分）。升级 ERPNext 后重新运行一次即可补齐新字符串。
+# 站点名用 .env 里的 ZH_SITE_NAME 指定，默认 frontend。
+
+# Compose extension fields of base compose.yaml. See https://github.com/frappe/frappe_docker/blob/main/compose.yaml
+# Needed for merging compose files.
+x-customizable-image: &customizable_image
+  image: ${CUSTOM_IMAGE:-frappe/erpnext}:${CUSTOM_TAG:-$ERPNEXT_VERSION}
+  pull_policy: ${PULL_POLICY:-always}
+  restart: ${RESTART_POLICY:-unless-stopped}
+
+x-depends-on-configurator: &depends_on_configurator
+  depends_on:
+    configurator:
+      condition: service_completed_successfully
+
+x-backend-defaults: &backend_defaults
+  <<: [*depends_on_configurator, *customizable_image]
+  volumes:
+    - sites:/home/frappe/frappe-bench/sites
+
+services:
+  zh-cn-localization:
+    <<: *backend_defaults
+    platform: linux/amd64
+    entrypoint:
+      - bash
+      - -ec
+    command:
+      - >-
+        if [ ! -d "sites/$$SITE_NAME" ]; then
+          echo "[zh-cn] 站点 $$SITE_NAME 还不存在，先创建站点再运行本服务，跳过";
+          exit 0;
+        fi;
+        python /opt/zh-cn/apply_zh_cn.py --site "$$SITE_NAME" --all-users
+    environment:
+      SITE_NAME: ${ZH_SITE_NAME:-frontend}
+    volumes:
+      - sites:/home/frappe/frappe-bench/sites
+      - ./localization/zh-cn:/opt/zh-cn:ro
+    restart: "no"

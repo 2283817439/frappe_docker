@@ -1,0 +1,13 @@
+services:
+  pda-apk-builder:
+    profiles: ["pda-build"]
+    build:
+      context: .
+      dockerfile: Dockerfile
+      args:
+        FLUTTER_IMAGE: ${FLUTTER_IMAGE:-ghcr.io/cirruslabs/flutter:stable}
+    image: local/frappe-pda-apk-builder:${BUILD_TAG:-dev}
+    volumes:
+      - ./artifacts:/artifacts
+    # No network dependency or runtime relationship to Frappe containers.
+    # The generated APK is installed on Android PDA devices by MDM/release tooling.

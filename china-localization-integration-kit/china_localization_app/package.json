@@ -1,0 +1,11 @@
+{
+  "name": "china-localization",
+  "private": true,
+  "description": "Frappe China localization app frontend assets",
+  "dependencies": {
+    "@form-create/designer": "3.6.0",
+    "@form-create/element-ui": "3.3.8",
+    "element-plus": "2.14.10",
+    "vue": "3.5.12"
+  }
+}

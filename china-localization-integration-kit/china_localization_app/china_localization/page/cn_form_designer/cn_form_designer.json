@@ -1,0 +1,13 @@
+{
+  "doctype": "Page",
+  "name": "cn-form-designer",
+  "page_name": "cn-form-designer",
+  "title": "业务表单设计器",
+  "module": "China Localization",
+  "standard": "Yes",
+  "roles": [
+    {
+      "role": "System Manager"
+    }
+  ]
+}

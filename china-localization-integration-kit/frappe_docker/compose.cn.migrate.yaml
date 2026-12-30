@@ -1,0 +1,15 @@
+services:
+  china-migrate:
+    image: ${CUSTOM_IMAGE:?Set CUSTOM_IMAGE}:${CUSTOM_TAG:?Set CUSTOM_TAG}
+    pull_policy: ${PULL_POLICY:-always}
+    profiles: ["maintenance"]
+    entrypoint: ["bash", "-lc"]
+    command: ["bench --site \"$SITE_NAME\" migrate"]
+    environment:
+      SITE_NAME: ${SITE_NAME:?Set SITE_NAME to the existing Frappe Site name}
+    volumes:
+      - sites:/home/frappe/frappe-bench/sites
+    depends_on:
+      configurator:
+        condition: service_completed_successfully
+    restart: "no"

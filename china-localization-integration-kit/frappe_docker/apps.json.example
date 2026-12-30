@@ -1,0 +1,10 @@
+[
+  {
+    "url": "https://github.com/frappe/erpnext",
+    "branch": "v16.64.2"
+  },
+  {
+    "url": "https://github.com/<OWNER>/<APP_REPO>.git",
+    "branch": "v0.1.0"
+  }
+]
